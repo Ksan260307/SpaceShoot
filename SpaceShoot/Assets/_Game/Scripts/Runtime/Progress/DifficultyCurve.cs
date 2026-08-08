@@ -1,0 +1,56 @@
+using UnityEngine;
+
+namespace GravityZero
+{
+    /// <summary>
+    /// レベルに応じた難易度スケーリング。
+    /// 青天井にすると固定火力では手も足も出なくなるため、元作と同じく各項目に上限を設けている。
+    /// </summary>
+    public static class DifficultyCurve
+    {
+        /// <summary>レベルによる敵耐久の加算(上限あり)。</summary>
+        public static int EnemyHpBonus(int level)
+            => Mathf.Min(Tuning.EnemyHpLevelCap, Mathf.FloorToInt((level - 1) / 3f));
+
+        /// <summary>敵1機の耐久。大型は+1、砲撃型はさらに+1。</summary>
+        public static float EnemyHp(float size, EnemyKind kind, int level)
+        {
+            float baseHp = size > Tuning.EnemyLargeSize ? 2f : 1f;
+            return baseHp + EnemyHpBonus(level) + (kind == EnemyKind.Gunner ? 1f : 0f);
+        }
+
+        /// <summary>突入速度の倍率(上限あり)。</summary>
+        public static float SpeedScale(int level)
+            => Mathf.Min(Tuning.EnemySpeedScaleMax, 1f + (level - 1) * Tuning.EnemySpeedScalePerLevel);
+
+        /// <summary>出現頻度のスケール(大きいほど間隔が詰まる。上限あり)。</summary>
+        public static float SpawnRateScale(int level)
+            => 1f + Mathf.Min(Tuning.SpawnRateLevelCap, (level - 1) * 0.18f);
+
+        /// <summary>次の出現までの秒数。ボス戦中は雑魚を減らす。</summary>
+        public static float SpawnInterval(int level, bool bossActive, IRandomSource rng)
+            => (rng.Value01() * 0.5f + 0.25f) / SpawnRateScale(level) * (bossActive ? 2.5f : 1f);
+
+        /// <summary>敵の誘導の強さ。</summary>
+        public static float EnemySteer(int level)
+            => Mathf.Min(Tuning.EnemySteerMax, Tuning.EnemySteerBase + (level - 1) * Tuning.EnemySteerPerLevel);
+
+        /// <summary>ボスの耐久(上限レベルで頭打ち)。</summary>
+        public static float BossMaxHp(int level)
+            => 80f + Mathf.Min(level, Tuning.BossHpLevelCap) * 25f;
+
+        /// <summary>ボスの3方向弾の間隔。</summary>
+        public static float BossFireInterval(int level) => Mathf.Max(0.9f, 1.8f - level * 0.08f);
+
+        /// <summary>ボスの放射弾の間隔(レベル4以降のみ使用)。</summary>
+        public static float BossRadialInterval(int level) => Mathf.Max(2.5f, 4.4f - level * 0.1f);
+
+        /// <summary>出現する敵の種類を抽選する。砲撃型はレベル2以降。</summary>
+        public static EnemyKind PickKind(int level, IRandomSource rng)
+        {
+            float r = rng.Value01();
+            if (level >= 2 && r < 0.22f) return EnemyKind.Gunner;
+            return r < 0.55f ? EnemyKind.Weave : EnemyKind.Rush;
+        }
+    }
+}

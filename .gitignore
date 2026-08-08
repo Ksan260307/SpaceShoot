@@ -1,0 +1,39 @@
+# ============================================================
+# ソース管理の方針
+#   自作のプログラミング言語ファイル(.cs)だけを追跡する。
+#
+#   ・Unity の生成物(Library / Temp / Logs / obj / *.csproj など)は対象外
+#   ・Asset Store で購入したアセットは対象外
+#   ・.meta / .unity / .asset / .prefab / .asmdef も対象外
+#       → シーン・マテリアル・アセット参照はすべてコードから再生成できる。
+#          Unity メニューの「SpaceShoot/Rebuild Game Scene」を実行すれば
+#          .cs だけの状態からプレイ可能なシーンが復元される。
+# ============================================================
+
+# まずすべて無視する
+/*
+
+# このファイル自身は追跡する
+!/.gitignore
+
+!/README.md
+
+# Unity プロジェクト配下の、自作スクリプトへ至る経路だけを開ける
+!/SpaceShoot/
+/SpaceShoot/*
+!/SpaceShoot/Assets/
+/SpaceShoot/Assets/*
+!/SpaceShoot/Assets/_Game/
+/SpaceShoot/Assets/_Game/*
+!/SpaceShoot/Assets/_Game/Scripts/
+!/SpaceShoot/Assets/_Game/Tests/
+
+# Scripts 配下は .cs のみ
+/SpaceShoot/Assets/_Game/Scripts/**
+!/SpaceShoot/Assets/_Game/Scripts/**/
+!/SpaceShoot/Assets/_Game/Scripts/**/*.cs
+
+# Tests 配下も .cs のみ
+/SpaceShoot/Assets/_Game/Tests/**
+!/SpaceShoot/Assets/_Game/Tests/**/
+!/SpaceShoot/Assets/_Game/Tests/**/*.cs
