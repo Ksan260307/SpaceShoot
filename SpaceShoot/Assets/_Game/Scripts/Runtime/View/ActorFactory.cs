@@ -112,15 +112,32 @@ namespace GravityZero
             return view;
         }
 
-        /// <summary>敵1機ぶんの入れ物(メッシュは出現時に差し替える)。</summary>
+        /// <summary>
+        /// 敵1機ぶんの入れ物。弾と見分けがつくよう、
+        /// 「装甲(陰影あり)+ 発光コア + 外周のハロー」の3層で組み立てる。
+        /// メッシュ・色・形の比率は出現時に種類ごとへ差し替える。
+        /// </summary>
         public static EnemyActor CreateEnemy(Transform parent)
         {
             var root = new GameObject("Enemy");
             if (parent != null) root.transform.SetParent(parent, false);
-            var model = MakeMeshObject("Model", ProcMesh.Octahedron(1f),
-                MaterialFactory.Emissive(new Color(1f, 0.3f, 0.45f), 3f), root.transform);
-            model.transform.localScale = Vector3.one * 10f;
             var actor = root.AddComponent<EnemyActor>();
+
+            var shell = MakeMeshObject("Shell", ProcMesh.Octahedron(1f),
+                MaterialFactory.Hull(new Color(0.3f, 0.32f, 0.4f)), root.transform);
+            var glow = MakeMeshObject("Glow", ProcMesh.Octahedron(1f),
+                MaterialFactory.Additive(new Color(1f, 0.3f, 0.45f), 1.4f), root.transform);
+            var halo = MakeMeshObject("Halo", ProcMesh.Sphere(1f, 1),
+                MaterialFactory.Additive(new Color(1f, 0.3f, 0.45f), 0.28f), root.transform);
+
+            actor.Shell = shell.transform;
+            actor.Glow = glow.transform;
+            actor.Halo = halo.transform;
+            actor.ShellFilter = shell.GetComponent<MeshFilter>();
+            actor.GlowFilter = glow.GetComponent<MeshFilter>();
+            actor.ShellRenderer = shell.GetComponent<MeshRenderer>();
+            actor.GlowRenderer = glow.GetComponent<MeshRenderer>();
+            actor.HaloRenderer = halo.GetComponent<MeshRenderer>();
             return actor;
         }
 
@@ -207,8 +224,9 @@ namespace GravityZero
         {
             var root = new GameObject("Meteor");
             if (parent != null) root.transform.SetParent(parent, false);
+            // 隕石は敵より目立たない配色にして、色付きの敵が埋もれないようにする
             var model = MakeMeshObject("Model", ProcMesh.Icosahedron(1f),
-                MaterialFactory.Hull(new Color(0.34f, 0.36f, 0.4f)), root.transform);
+                MaterialFactory.Hull(new Color(0.2f, 0.22f, 0.27f)), root.transform);
             model.transform.localScale = Vector3.one * 20f;
             return root.AddComponent<MeteorActor>();
         }

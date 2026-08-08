@@ -116,12 +116,17 @@ namespace GravityZero.Tests
         }
 
         [Test]
-        public void ZeroShiftTeleportsTheShip()
+        public void ZeroShiftTeleportsFarForward()
         {
             _game.StartGame(GameMode.Free);
             Vector3 before = _game.Flight.Position;
-            Step(Dt, new FlightInput { Blink = true, Strafe = 1f });
-            Assert.Greater((_game.Flight.Position - before).magnitude, Tuning.BlinkDistance * 0.7f);
+            Vector3 forward = _game.Flight.Forward;
+
+            Step(Dt, new FlightInput { Blink = true }); // 方向入力なしでも前方へ飛ぶ
+
+            Vector3 moved = _game.Flight.Position - before;
+            Assert.Greater(moved.magnitude, Tuning.BlinkDistance * 0.8f, "長距離ワープする");
+            Assert.Greater(Vector3.Dot(moved.normalized, forward), 0.9f, "機首方向へ飛ぶ");
         }
 
         // ---------- 曲技飛行 ----------
@@ -215,6 +220,65 @@ namespace GravityZero.Tests
             Step(Dt, new FlightInput());
             Assert.AreEqual(Tuning.VolleyCount, _game.ActiveLaserCount, "固定24本を撃つ");
             Assert.Greater(_game.Flight.FreezeTimer, 0f, "発射後に短い硬直が入る");
+        }
+
+        [Test]
+        public void LockedEnemiesGetAMarker()
+        {
+            _game.StartGame(GameMode.Normal);
+            var enemy = _game.SpawnEnemy(EnemyKind.Rush);
+            enemy.transform.position = _game.Flight.Position + _game.Flight.Forward * 300f;
+            enemy.State.Position = enemy.transform.position;
+
+            Step(0.5f, new FlightInput { Lock = true });
+            Assert.Greater(_game.LockOn.LockedCount, 0);
+            Assert.IsTrue(enemy.IsLocked, "敵側にもロック状態が付く");
+            Assert.AreEqual(_game.LockOn.LockedCount, _game.Ui.Markers.VisibleCount,
+                "ロックした数だけマーカーが出る");
+
+            Step(Dt, new FlightInput());
+            Assert.AreEqual(0, _game.Ui.Markers.VisibleCount, "離したらマーカーは消える");
+        }
+
+        [Test]
+        public void LockOnLaserDoesNotCircleBackAfterMissing()
+        {
+            var go = new GameObject("laser");
+            try
+            {
+                var laser = go.AddComponent<Projectile>();
+                laser.Kind = ProjectileKind.HomingLaser;
+                laser.CruiseSpeed = Tuning.LaserSpeed;
+                laser.TurnRate = Tuning.LaserTurnRate;
+                laser.SinglePass = true;
+
+                // 目標のすぐ横を通り抜ける軌道で撃つ
+                var target = new StaticTarget(new Vector3(60f, 0f, 300f));
+                laser.Target = target;
+                laser.Launch(Vector3.zero, Vector3.forward * Tuning.LaserSpeed, Tuning.LaserDamage, 4f);
+
+                for (int i = 0; i < 60; i++) laser.Step(Dt);
+
+                Assert.IsNull(laser.Target, "最接近を過ぎたら追尾を打ち切る");
+                float before = (target.TargetPosition - laser.transform.position).magnitude;
+                for (int i = 0; i < 60; i++) laser.Step(Dt);
+                float after = (target.TargetPosition - laser.transform.position).magnitude;
+                Assert.Greater(after, before, "旋回して戻ってこない");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>その場に留まるだけのテスト用ターゲット。</summary>
+        private sealed class StaticTarget : ILockTarget
+        {
+            private readonly Vector3 _position;
+            public StaticTarget(Vector3 position) { _position = position; }
+            public Vector3 TargetPosition => _position;
+            public bool IsAlive => true;
+            public bool IsLocked { get; set; }
         }
 
         // ---------- サブ武器 ----------
@@ -357,15 +421,29 @@ namespace GravityZero.Tests
         }
 
         [Test]
-        public void CollidingWithAnEnemyHurtsThePlayer()
+        public void CollidingWithAnEnemyDoesNotHurtThePlayer()
         {
             _game.StartGame(GameMode.Normal);
             var enemy = _game.SpawnEnemy(EnemyKind.Rush);
             enemy.transform.position = _game.Flight.Position;
             enemy.State.Position = _game.Flight.Position;
 
-            Step(Dt);
-            Assert.Less(_game.Vitals.Hp, Tuning.PlayerMaxHp);
+            Step(0.5f);
+            Assert.AreEqual(Tuning.PlayerMaxHp, _game.Vitals.Hp, "接触ではダメージを受けない");
+        }
+
+        [Test]
+        public void EnemyShotsStillHurtThePlayer()
+        {
+            _game.StartGame(GameMode.Normal);
+            var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
+            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 80f;
+            gunner.State.Position = gunner.transform.position;
+            gunner.State.FireTimer = 0f;
+
+            Step(0.5f);
+            Assert.Less(_game.Vitals.Hp, Tuning.PlayerMaxHp, "被弾はする");
+            Assert.Greater(_game.Vitals.Hp, Tuning.PlayerMaxHp * 0.8f, "1発で大きくは削られない");
         }
 
         [Test]

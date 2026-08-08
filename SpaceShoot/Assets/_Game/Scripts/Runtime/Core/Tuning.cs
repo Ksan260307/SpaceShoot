@@ -39,11 +39,18 @@ namespace GravityZero
         public const float BoostForceMult = 3.6f;
         public const float BoostDragMult = 0.55f;
 
-        // ---------- ゼロシフト(短距離瞬間移動) ----------
-        public const float BlinkDistance = 90f;
-        public const float BlinkCooldown = 0.6f;
-        public const float BlinkInvincible = 0.15f;
-        public const float BlinkExitSpeed = 320f;
+        // ---------- ゼロシフト(前方への長距離瞬間移動) ----------
+        // 短距離だと回避にしか使えず存在感が薄いので、前方へ大きく飛ぶ「詰め」の技にしている。
+        public const float BlinkDistance = 520f;
+        public const float BlinkCooldown = 1.2f;
+        public const float BlinkInvincible = 0.35f;
+        public const float BlinkExitSpeed = 520f;
+
+        // ---------- マウス照準(機首=カメラ=照準) ----------
+        /// <summary>マウス移動1ピクセルあたりの入力量。</summary>
+        public const float MouseSensitivity = 0.055f;
+        /// <summary>マウスによる入力の上限(急に振り切らないように)。</summary>
+        public const float MouseMaxInput = 1f;
 
         // ---------- 曲技飛行(スターフォックス風) ----------
         /// <summary>ダブルタップ判定の猶予(秒)。</summary>
@@ -108,7 +115,8 @@ namespace GravityZero
 
         // ---------- ゲームルール ----------
         public const float PlayerMaxHp = 100f;
-        public const float CollisionDamage = 25f;
+        /// <summary>敵弾1発のダメージ。接触ダメージは廃止したので、被弾はすべて弾によるもの。</summary>
+        public const float EnemyShotDamage = 6f;
         public const float HitInvincibleTime = 1.5f;
         public const int ScorePerLevel = 1500;
         public const float PlayerHitRadius = 9f;
@@ -152,24 +160,29 @@ namespace GravityZero
         public const float EnemySpeedScalePerLevel = 0.10f;
         public const float GunnerSpeedMult = 0.45f;
         public const float GunnerKeepDistance = 520f;
-        public const float GunnerShotSpeed = 300f;
-        public const float GunnerFireInterval = 1.8f;
+        public const float GunnerShotSpeed = 260f;
+        /// <summary>砲撃型の発射間隔。弾幕になりすぎないよう長めに取っている。</summary>
+        public const float GunnerFireInterval = 3.2f;
+        /// <summary>砲撃型が出現する確率(レベル2以降)。</summary>
+        public const float GunnerSpawnChance = 0.12f;
         public const float WeaveAmplitude = 130f;
         public const float WeaveRate = 3f;
-        public const float EnemySizeMin = 8f;
-        public const float EnemySizeRange = 8f;
-        public const float EnemyLargeSize = 12f;
+        // 弾と見分けがつくよう、元作より一回り大きくしている
+        public const float EnemySizeMin = 14f;
+        public const float EnemySizeRange = 10f;
+        public const float EnemyLargeSize = 20f;
 
         // ---------- ボス ----------
         public const int BossFirstScore = 2000;
         public const int BossScoreInterval = 3000;
-        public const float BossShotSpeed = 340f;
-        public const float BossShotDamage = 15f;
+        public const float BossShotSpeed = 300f;
+        public const float BossShotDamage = 10f;
         public const int BossBonusScore = 1000;
         public const float BossKeepDistance = 450f;
         public const float BossSize = 55f;
         public const float BossDyingTime = 1.5f;
-        public const int BossRadialLevel = 4;
+        /// <summary>放射弾を撒き始めるレベル。</summary>
+        public const int BossRadialLevel = 5;
         public const int BossRadialCount = 12;
 
         // ---------- アイテム ----------
@@ -186,7 +199,7 @@ namespace GravityZero
         public const float RockDropChance = 0.1f;
 
         // ---------- 隕石 ----------
-        public const int MeteorCount = 34;
+        public const int MeteorCount = 24;
         public const float MeteorFieldRadius = 2000f;
         public const float MeteorSizeMin = 14f;
         public const float MeteorSizeRange = 30f;

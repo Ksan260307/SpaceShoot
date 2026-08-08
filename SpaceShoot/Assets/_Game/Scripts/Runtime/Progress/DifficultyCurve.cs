@@ -39,17 +39,17 @@ namespace GravityZero
         public static float BossMaxHp(int level)
             => 80f + Mathf.Min(level, Tuning.BossHpLevelCap) * 25f;
 
-        /// <summary>ボスの3方向弾の間隔。</summary>
-        public static float BossFireInterval(int level) => Mathf.Max(0.9f, 1.8f - level * 0.08f);
+        /// <summary>ボスの3方向弾の間隔。避ける余裕を残すため、元作より長めに取っている。</summary>
+        public static float BossFireInterval(int level) => Mathf.Max(1.6f, 2.8f - level * 0.06f);
 
-        /// <summary>ボスの放射弾の間隔(レベル4以降のみ使用)。</summary>
-        public static float BossRadialInterval(int level) => Mathf.Max(2.5f, 4.4f - level * 0.1f);
+        /// <summary>ボスの放射弾の間隔(BossRadialLevel 以降のみ使用)。</summary>
+        public static float BossRadialInterval(int level) => Mathf.Max(4f, 6.5f - level * 0.12f);
 
-        /// <summary>出現する敵の種類を抽選する。砲撃型はレベル2以降。</summary>
+        /// <summary>出現する敵の種類を抽選する。砲撃型はレベル2以降、かつ少なめ。</summary>
         public static EnemyKind PickKind(int level, IRandomSource rng)
         {
             float r = rng.Value01();
-            if (level >= 2 && r < 0.22f) return EnemyKind.Gunner;
+            if (level >= 2 && r < Tuning.GunnerSpawnChance) return EnemyKind.Gunner;
             return r < 0.55f ? EnemyKind.Weave : EnemyKind.Rush;
         }
     }

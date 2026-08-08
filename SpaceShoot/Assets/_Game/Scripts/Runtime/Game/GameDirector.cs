@@ -47,6 +47,11 @@ namespace GravityZero
         public float ChallengeTimeLeft { get; private set; }
         /// <summary>デバッグの無敵。</summary>
         public bool GodMode { get; set; }
+        /// <summary>
+        /// 通常ショット・レーザー・敵弾にも購入VFX(1個あたり4〜10個のパーティクルシステム)を使う。
+        /// 見栄えは上がるが数が多いため重い。内蔵GPU向けに既定は false。
+        /// </summary>
+        public bool HeavyProjectileVfx = false;
 
         // ---------- 実体 ----------
         private PlayerShipView _ship;
@@ -67,8 +72,7 @@ namespace GravityZero
         private readonly List<ILockTarget> _targetBuffer = new List<ILockTarget>();
         private readonly List<EnemyActor> _enemyBuffer = new List<EnemyActor>();
 
-        private Mesh[] _enemyMeshes;
-        private Material[] _enemyMaterials;
+        private EnemyLook[] _enemyLooks;
         private Material[] _pickupMaterials;
 
         private float _wispFireTimer;
@@ -143,17 +147,15 @@ namespace GravityZero
 
         private void BuildEnemyAssets()
         {
-            _enemyMeshes = new[]
+            // 種類ごとにシルエットと色を固定し、一目で見分けられるようにする
+            _enemyLooks = new[]
             {
-                ProcMesh.Octahedron(1f),      // Rush : 尖鋭
-                ProcMesh.Octahedron(1f),      // Weave: 横に広い刃形(スケールで潰す)
-                ProcMesh.Icosahedron(1f),     // Gunner: 重厚
-            };
-            _enemyMaterials = new[]
-            {
-                MaterialFactory.Emissive(new Color(1f, 0.25f, 0.42f), 3.5f),
-                MaterialFactory.Emissive(new Color(1f, 0.6f, 0.15f), 3.5f),
-                MaterialFactory.Emissive(new Color(0.6f, 0.4f, 1f), 3.5f),
+                MakeLook(EnemyKind.Rush, ProcMesh.Octahedron(1f), new Vector3(0.8f, 0.8f, 1.9f),
+                    new Color(1f, 0.25f, 0.35f)),   // 突撃型:前後に尖った紅
+                MakeLook(EnemyKind.Weave, ProcMesh.Octahedron(1f), new Vector3(2.3f, 0.45f, 1.1f),
+                    new Color(1f, 0.62f, 0.15f)),   // 蛇行型:横に広い刃形の橙
+                MakeLook(EnemyKind.Gunner, ProcMesh.Icosahedron(1f), new Vector3(1.1f, 1.1f, 1.1f),
+                    new Color(0.65f, 0.45f, 1f)),   // 砲撃型:重厚な紫
             };
             _pickupMaterials = new[]
             {
@@ -162,6 +164,20 @@ namespace GravityZero
                 MaterialFactory.Emissive(new Color(1f, 0.4f, 1f), 3.5f),      // Comet
                 MaterialFactory.Emissive(new Color(1f, 0.67f, 0.2f), 3.5f),   // Missile
                 MaterialFactory.Emissive(new Color(0.8f, 0.53f, 1f), 3.5f),   // Gravity
+            };
+        }
+
+        /// <summary>敵の見た目(装甲・発光コア・ハロー)を1種類ぶん作る。</summary>
+        private static EnemyLook MakeLook(EnemyKind kind, Mesh mesh, Vector3 shape, Color color)
+        {
+            return new EnemyLook
+            {
+                Mesh = mesh,
+                ShapeScale = shape,
+                Shell = MaterialFactory.Hull(color * 0.5f),
+                Glow = MaterialFactory.Additive(color, 1.5f),
+                Halo = MaterialFactory.Additive(color, 0.3f),
+                Tint = color,
             };
         }
 
@@ -175,13 +191,17 @@ namespace GravityZero
             var enemyRoot = new GameObject("Enemies").transform; enemyRoot.SetParent(world, false);
             var pickupRoot = new GameObject("Pickups").transform; pickupRoot.SetParent(world, false);
 
+            // 数が多い弾(通常ショット・レーザー・敵弾)は購入VFX(1個あたり4〜10個の
+            // パーティクルシステム)を付けると内蔵GPUで重くなるため、軽い軌跡表示にしている。
+            // 見せ場のコメット・ミサイル・重力球・爆発・発射炎には購入VFXを使う。
+            GameObject shotVfx = HeavyProjectileVfx && Assets != null ? Assets.PlayerShotVfx : null;
+            GameObject laserVfx = HeavyProjectileVfx && Assets != null ? Assets.LaserVfx : null;
+
             _bullets = new ActorPool<Projectile>(() => ActorFactory.CreateProjectile(bulletRoot,
-                ProjectileKind.PlayerBullet, new Color(0.6f, 0.95f, 1f), 1.6f,
-                Assets != null ? Assets.PlayerShotVfx : null), 140);
+                ProjectileKind.PlayerBullet, new Color(0.6f, 0.95f, 1f), 1.8f, shotVfx), 140);
 
             _lasers = new ActorPool<Projectile>(() => ActorFactory.CreateProjectile(laserRoot,
-                ProjectileKind.HomingLaser, new Color(0.55f, 0.85f, 1f), 1.4f,
-                Assets != null ? Assets.LaserVfx : null), 80);
+                ProjectileKind.HomingLaser, new Color(0.55f, 0.85f, 1f), 1.6f, laserVfx), 80);
 
             _comets = new ActorPool<Projectile>(() => ActorFactory.CreateProjectile(cometRoot,
                 ProjectileKind.Comet, new Color(1f, 0.4f, 1f), 3f,
@@ -191,9 +211,10 @@ namespace GravityZero
                 ProjectileKind.Missile, new Color(1f, 0.67f, 0.2f), 2.4f,
                 Assets != null ? Assets.MissileVfx : null), 48);
 
+            // 敵弾は自機の弾(細い青)と混ざらないよう、大きめのピンクにする
             _enemyShots = new ActorPool<Projectile>(() => ActorFactory.CreateProjectile(enemyShotRoot,
-                ProjectileKind.EnemyShot, new Color(1f, 0.4f, 0.53f), 3f,
-                Assets != null ? Assets.EnemyShotVfx : null), 90);
+                ProjectileKind.EnemyShot, new Color(1f, 0.35f, 0.55f), 5f,
+                HeavyProjectileVfx && Assets != null ? Assets.EnemyShotVfx : null), 90);
 
             _enemies = new ActorPool<EnemyActor>(() => ActorFactory.CreateEnemy(enemyRoot), 48);
             _pickups = new ActorPool<PickupActor>(() => ActorFactory.CreatePickup(pickupRoot), 16);
@@ -280,7 +301,17 @@ namespace GravityZero
                 Ui.ShowHelp(false);
             }
             if (Audio != null) Audio.StartBgm();
+            SetCursorCaptured(true);
             RefreshHud();
+        }
+
+        /// <summary>
+        /// マウスで照準(=機首=カメラ)を操作するため、プレイ中はカーソルを画面に固定する。
+        /// </summary>
+        public static void SetCursorCaptured(bool captured)
+        {
+            Cursor.lockState = captured ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !captured;
         }
 
         /// <summary>タイトルへ戻る。</summary>
@@ -295,6 +326,7 @@ namespace GravityZero
                 Ui.ShowHelp(false);
                 Ui.SetTitleInfo(Ranking.GetBest(GameMode.Normal), StartLevel);
             }
+            SetCursorCaptured(false);
         }
 
         private void ResetRun(GameMode mode)
@@ -369,7 +401,16 @@ namespace GravityZero
 
             Vector3 previous = Flight.Position;
             Flight.Step(dt, input, CurrentMode, maneuver, uturnDone);
-            if (Flight.BlinkedThisStep && Audio != null) Audio.Play(Sfx.Blink);
+            if (Flight.BlinkedThisStep)
+            {
+                if (Audio != null) Audio.Play(Sfx.Blink);
+                if (Vfx != null)
+                {
+                    Vfx.Play(VfxDirector.Muzzle, Flight.BlinkFrom, 2.2f);
+                    Vfx.Play(VfxDirector.Muzzle, Flight.Position, 2.2f);
+                }
+                if (CameraRig != null) CameraRig.AddShake(0.25f);
+            }
             if (Flight.IsBoosting && Audio != null) Audio.Play(Sfx.Boost, 0.5f);
 
             if (_ship != null) _ship.Apply(Flight, input, dt);
@@ -454,6 +495,7 @@ namespace GravityZero
                     l.CruiseSpeed = Tuning.LaserSpeed;
                     l.TurnRate = Tuning.LaserTurnRate;
                     l.Retarget = false;
+                    l.SinglePass = true; // 外したら旋回して戻らず、そのまま飛び去る
                     l.Target = shot.Target;
                     l.HomingDelay = Tuning.LaserRingDelay;
                     l.Launch(Flight.Position + Flight.Forward * 15f,
@@ -609,14 +651,7 @@ namespace GravityZero
                 info.Hp = DifficultyCurve.EnemyHp(info.Size, info.Kind, Score.Level);
             }
 
-            int index = (int)info.Kind;
-            actor.Setup(info, _enemyMeshes[index], _enemyMaterials[index]);
-            if (info.Kind == EnemyKind.Weave)
-            {
-                // 蛇行型は横に広い刃形にする
-                var model = actor.GetComponentInChildren<MeshFilter>();
-                if (model != null) model.transform.localScale = new Vector3(info.Size * 1.8f, info.Size * 0.5f, info.Size);
-            }
+            actor.Setup(info, _enemyLooks[(int)info.Kind]);
             return actor;
         }
 
@@ -665,8 +700,6 @@ namespace GravityZero
 
         private void UpdateEnemies(float dt, bool playing)
         {
-            bool invincible = Flight.IsInvincible || Aerobatics.IsDeflecting;
-
             _enemies.ForEachActive(enemy =>
             {
                 if (!enemy.IsActive) return;
@@ -717,17 +750,8 @@ namespace GravityZero
 
                 if (!enemy.IsActive) return;
 
-                // 自機との接触(チャレンジモードはすり抜ける)
+                // 接触ダメージは廃止。敵とはすり抜け、被弾は弾によるものだけにしている
                 float dist = (enemy.transform.position - Flight.Position).magnitude;
-                if (playing && !invincible && Mode != GameMode.Challenge)
-                {
-                    if (dist < enemy.Size + Tuning.PlayerHitRadius)
-                    {
-                        DestroyEnemy(enemy, false);
-                        DamagePlayer(Tuning.CollisionDamage);
-                        return;
-                    }
-                }
 
                 // グレイズ(敵すれすれ通過)
                 if (playing && !enemy.Grazed && dist < enemy.Size + Tuning.PlayerHitRadius + Tuning.GrazePad)
@@ -799,7 +823,7 @@ namespace GravityZero
             if (shot == null) return;
             Vector3 dir = (Flight.Position - enemy.transform.position).normalized;
             shot.CruiseSpeed = 0f;
-            shot.Launch(enemy.transform.position, dir * Tuning.GunnerShotSpeed, Tuning.BossShotDamage * 0.6f, 5f);
+            shot.Launch(enemy.transform.position, dir * Tuning.GunnerShotSpeed, Tuning.EnemyShotDamage, 5f);
         }
 
         // ==================================================================
@@ -875,15 +899,7 @@ namespace GravityZero
                 HitBoss(Tuning.BeamDps * dt);
             }
 
-            // 接触ダメージ
-            if (playing && _boss.Active && !Flight.IsInvincible && !Aerobatics.IsDeflecting && Mode != GameMode.Challenge)
-            {
-                float r = _boss.Size + Tuning.PlayerHitRadius;
-                if ((_boss.transform.position - Flight.Position).sqrMagnitude < r * r)
-                {
-                    DamagePlayer(Tuning.CollisionDamage);
-                }
-            }
+            // 接触ダメージは廃止(ボスも同じ。被弾は弾によるものだけ)
         }
 
         private void BossHitByPool(ActorPool<Projectile> pool)
@@ -1121,6 +1137,7 @@ namespace GravityZero
             bool challenge = Mode == GameMode.Challenge;
             Sub.StopBeam();
             LockOn.Reset();
+            SetCursorCaptured(false);
             if (Audio != null) Audio.StopBeam();
             if (_beam != null) _beam.gameObject.SetActive(false);
 
@@ -1195,6 +1212,7 @@ namespace GravityZero
             Ui.SetWarning(Flight.OutOfBounds ? "RETURN TO COMBAT AREA" : "");
 
             UpdateBossIndicator();
+            UpdateLockMarkers();
 
             if (Ui.Radar != null)
             {
@@ -1209,6 +1227,29 @@ namespace GravityZero
                 }
                 Ui.Radar.End();
             }
+        }
+
+        /// <summary>ロックオン中の敵に枠を出す。捕捉状況が一目で分かるようにする。</summary>
+        private void UpdateLockMarkers()
+        {
+            var markers = Ui != null ? Ui.Markers : null;
+            var cam = CameraRig != null ? CameraRig.Camera : null;
+            if (markers == null) return;
+
+            markers.Begin();
+            if (cam != null)
+            {
+                var color = new Color(1f, 0.78f, 0.25f, 0.8f);
+                var locked = LockOn.Locked;
+                for (int i = 0; i < locked.Count; i++)
+                {
+                    var target = locked[i];
+                    if (target == null || !target.IsAlive) continue;
+                    float size = target is EnemyActor enemy ? enemy.Size : Tuning.BossSize;
+                    markers.Plot(cam, target.TargetPosition, color, size * 2.4f);
+                }
+            }
+            markers.End();
         }
 
         /// <summary>画面外にいるボスの方向を、画面端の矢印で示す。</summary>
@@ -1273,11 +1314,13 @@ namespace GravityZero
             if (State == GameState.Playing)
             {
                 State = GameState.Paused;
+                SetCursorCaptured(false);
                 if (Ui != null) { Ui.SetHelpText(Keys, CurrentMode); Ui.ShowHelp(true); }
             }
             else if (State == GameState.Paused)
             {
                 State = GameState.Playing;
+                SetCursorCaptured(true);
                 if (Ui != null) Ui.ShowHelp(false);
             }
             else if (State == GameState.Title && Ui != null)

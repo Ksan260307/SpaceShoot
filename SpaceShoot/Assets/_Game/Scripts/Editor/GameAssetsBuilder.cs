@@ -32,8 +32,9 @@ namespace GravityZero.EditorTools
             }
 
             // ---------- 背景 ----------
-            assets.Skybox = Load<Material>("Assets/SpaceSkies Free/Skybox_3/Purple_4K_Resolution.mat")
-                         ?? Load<Material>("Assets/SpaceSkies Free/Skybox_3/Purple_2K_Resolution.mat")
+            // 4K のキューブマップは内蔵GPUだと帯域を食うだけなので 2K を既定にする
+            assets.Skybox = Load<Material>("Assets/SpaceSkies Free/Skybox_3/Purple_2K_Resolution.mat")
+                         ?? Load<Material>("Assets/SpaceSkies Free/Skybox_3/Purple_4K_Resolution.mat")
                          ?? FindFirst<Material>("t:Material", "Assets/SpaceSkies Free");
 
             // ---------- BGM ----------
@@ -66,7 +67,7 @@ namespace GravityZero.EditorTools
             assets.IconBoss = Icon("SpaceStation");
             assets.IconStars = Icon("Stars");
             assets.PanelBackground = LoadSprite(
-                "Assets/FlexUnit/SpaceGameIconSet/Sprites/Backgrounds/Square_Background.png");
+                "Assets/FlexUnit/SpaceGameIconSet/Sprites/Backgrounds/Honeycomb_Blue.png");
 
             EditorUtility.SetDirty(assets);
             AssetDatabase.SaveAssets();

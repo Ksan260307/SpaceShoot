@@ -1,6 +1,9 @@
-# MyGame
+# GRAVITY ZERO
 
-3人称視点の3Dアクションゲーム。アニメ調の見た目と、スピード感のある戦闘を目指す。
+3Dフィールドを自由に飛び回る、宇宙戦闘機シューター。
+
+Three.js製の `gravity-zero-app` を Unity 6 / URP へ移植し、
+**フィールド型の3D自由飛行**と**スターフォックス風の曲技飛行**を足したもの。
 
 ## 開発環境
 
@@ -8,127 +11,141 @@
 |---|---|
 | Unity | 6000.5.4f1 |
 | レンダーパイプライン | URP 17.5.0 |
-| 入力 | Input System 1.19.0（旧 Input Manager は無効） |
-| ビルド対象 | Windows Standalone / WebGL |
+| 入力 | Input System 1.19.0(旧 Input Manager は無効) |
+| ビルド対象 | Windows Standalone |
 
-### 開発機の制約
+内蔵GPU前提のため、影・不透明コピー・深度テクスチャは切り、
+Bloom も段数を落としてある(`SpaceShoot/Rebuild Game Scene` が自動で設定する)。
 
-開発機は **Intel N100（4コア4スレッド）+ 内蔵GPU + RAM 12GB**。この制約が技術選定の前提になっている。
+## 移植で変わったところ
 
-- HDRP は使わない。URP で軽量に保つ
-- エフェクトは VFX Graph ではなく従来の Particle System を使う（コンピュートシェーダ依存を避ける）
-- ライトマップの GPU ベイクは避ける
-- 大量のリアルタイムライト・重いポストプロセスは載せない
+| | 元(gravity-zero-app) | 本作 |
+|---|---|---|
+| 空間 | XY平面の移動 + Z自動スクロールの擬似3D | 半径2200のアリーナを**全方向へ自由飛行** |
+| 前進 | 常に自動で前進 | **W/Sのスロットル操作**。無入力でも巡航速度で少しずつ前進する |
+| 機動 | 平行移動のみ | ピッチ / ヨー / ロール + **宙返り・Uターン・バレルロール** |
+| 照準 | 常に画面奥 | **マウスで機首=カメラ=照準**を操作 |
+| 敵の出現 | 画面奥から一列 | 自機を包む球殻上(7割は正面の円錐内) |
+| 接触 | 敵に当たるとダメージ | **接触ダメージ無し**。被弾は敵弾だけ |
+| ゼロシフト | 短距離の横移動 | **前方へ520の長距離ワープ** |
+| 索敵 | 不要(前しか無い) | **3Dレーダー**・ロックオンマーカー・画面外ボス方向表示 |
+
+スコア / レベル / コンボ / グレイズ / サブ武器4種 / ボス / ウィスプ / ショット進化 /
+チャレンジ・フリーフライト / ランキング / キーコンフィグ は元作のルールをそのまま引き継いでいる。
+
+## 操作
+
+| 操作 | 入力 |
+|---|---|
+| 照準(機首=カメラ) | マウス移動 |
+| ショット / 一斉ロックオン | マウス左 / 右(`SPACE` / `F` でも可) |
+| スロットル(前進 / ブレーキ) | `W` / `S` |
+| 旋回(横滑りを伴う) | `A` / `D` |
+| 機首の上げ下げ / ロール | `↑` `↓` / `←` `→` |
+| 平行移動(スライド) | `左ALT` + 方向 |
+| **宙返り** | `W` を2回 |
+| **Uターン**(進行方向を反転) | `S` を2回 |
+| **バレルロール**(実行中は敵弾を弾く) | `A` / `D` を2回 |
+| サブ武器 / ブースト / ゼロシフト / モード切替 | `R` / `E` / `Q` / `左SHIFT` |
+| ヘルプ(一時停止) | `H` |
+| タイトル:通常 / チャレンジ / フリー / 開始レベル | `1` / `2` / `3` / `L` |
+| リザルト:リスタート / タイトル | `R` / `T` |
+
+ゲームパッド(左スティック=旋回、右スティック=スライド、トリガー=スロットル)にも対応。
+
+## ゲームの流れ
+
+- 敵を倒すとスコアが入り、1500点ごとにレベルが上がって出現数・速度・耐久が増える(各項目に上限あり)
+- 2.5秒以内の連続撃破でコンボ倍率が最大2倍まで伸びる
+- 15機でツイン、40機でトリプルショット。100機ごとにウィスプ(最大3機)が追従して自動で撃つ
+- 2000点で大型機が出現。撃破ごとに3000点間隔で再来する
+- 撃破した敵はサブ武器(ハルバード / コメット / ホーミングミサイル / グラビティウェル)や修理アイテムを落とす
+- 敵すれすれを通過するとグレイズボーナス
 
 ## ディレクトリ構成
 
 ```
-MyGame/                        Unity プロジェクト
-  Assets/
-    Scripts/
-      Core/                    シミュレーションの中核（Unity 非依存）
-        Numerics/              固定小数点の数値型と決定論的な乱数
-        Simulation/            状態・入力・更新規則
-        Replay/                記録と再生
-        Diagnostics/           自己診断
-      Runtime/                 Unity とのつなぎ込み
-      Player/                  簡易版の操作スクリプト（比較用）
-      Editor/                  シーン生成などのエディタ拡張
-    Tests/EditMode/            テストコード
-    Scenes/                    シーン
+SpaceShoot/                          Unity プロジェクト
+  Assets/_Game/
+    Scripts/Runtime/
+      Core/       調整値・機体モード・乱数/保存の抽象化
+      Flight/     飛行モデル、曲技飛行、ダブルタップ検出      ← Unity非依存の純ロジック
+      Combat/     主砲・ロックオン・サブ武器・重力球・耐久     ← 同上
+      Enemies/    敵とボスの思考、出現制御                    ← 同上
+      Progress/   スコア・難易度・ランキング・キー設定         ← 同上
+      Entities/   敵/ボス/弾/アイテム/隕石/ウィスプの実体
+      View/       メッシュ・マテリアル・カメラ・VFXの生成
+      UI/         HUD・レーダー・ロックマーカー・各画面
+      Audio/      効果音の合成とBGM
+      Game/       GameDirector(進行役)/ GameBootstrap(起動)
+    Scripts/Editor/   シーン・アセット参照・VFXの自動生成、バッチ実行
+    Tests/EditMode/   純ロジックの単体テスト
+    Tests/PlayMode/   組み上がったゲームの統合テスト
 ```
 
-`Assets/Scripts/Core` には Unity への参照が一切ない（`MyGame.Core.asmdef` で参照を切ってある）。おかげでエディタを起動せずにビルド・実行・テストができる。
+ゲームロジックの中核(Flight / Combat / Enemies / Progress)は MonoBehaviour に依存しない
+素のC#クラスで書いてあり、EditModeテストからそのまま検証できる。
 
-## コアの設計方針
+**シーンに置いてあるのは `GameBootstrap` 1個だけ**で、カメラ・ライト・自機・敵・UI・プールは
+すべて実行時にコードが組み立てる。
 
-**同じ入力からは必ず同じ結果になる**ことを土台にしている。これが後からリプレイ・巻き戻し・協力プレイを載せるための前提になる。
+## 使っているアセット
 
-- **浮動小数点を使わない** — 座標も速度も 16.16 の固定小数点（`Fix`）で計算する。丸めの違いで結果がずれない
-- **乱数は状態を持たない** — シード・更新回数・対象IDから値を導く。途中から計算し直しても一致する
-- **状態は2面のバッファを交互に使う** — 更新中に他のキャラクターの新しい値が見えないので、どの順番で処理しても結果が変わらない
-- **記録するのは入力だけ** — 状態そのものは保存しない。版情報・乱数の起点・入力列があれば任意の時点を作り直せる
-- **表示はシミュレーションへ影響しない** — 描画の補間は見た目だけで、計算には戻らない。移動方向の基準になるカメラの向きは「入力」として記録する
-
-## 動かし方
-
-Unity エディタのメニューから:
-
-| メニュー | 内容 |
+| アセット | 用途 |
 |---|---|
-| `MyGame > シーン > シミュレーション版を作る` | コアで動く確認用シーンを生成して開く |
-| `MyGame > シーン > 操作テスト（簡易版）を作る` | CharacterController 版（比較用） |
-| `MyGame > 自己診断を実行` | 決定論まわりの検査を実行して Console に出す |
+| SpaceSkies Free | スカイボックス(Purple 2K) |
+| Deep_In_Space | BGM |
+| Magic Pig Games / Unique Projectiles Volume 2 | コメット・ミサイル・重力球・爆発・発射炎 |
+| FlexUnit / Space Game Icon Set | HUDアイコン(ロックマーカー等) |
 
-### 操作
-
-| | キーボード / マウス | ゲームパッド |
-|---|---|---|
-| 移動 | WASD / 矢印キー | 左スティック |
-| カメラ | マウス移動 | 右スティック |
-| ダッシュ | Shift | L3 |
-| ジャンプ | Space | A ボタン |
-| カーソル解放 | Esc | — |
-| 操作記録の保存 | F9 | — |
-
-F9 を押すと、それまでの入力列が `Application.persistentDataPath` にテキストで保存される。
+- Unique Projectiles Volume 2 のプレハブは別売パッケージ側のマテリアルを参照していて、
+  そのままではマゼンタになる。`VfxPrefabBuilder` が URP の加算マテリアルを割り当てた複製を
+  `Assets/_Game/Prefabs/Vfx/` へ自動生成し、そちらを使っている
+- 通常ショット・レーザー・敵弾は数が多く、購入VFX(1個あたり4〜10個のパーティクルシステム)を
+  付けると内蔵GPUで重いため、軽い軌跡表示にしている。
+  `GameDirector.HeavyProjectileVfx = true` で購入VFXに戻せる
+- 効果音はコードで合成している(元作の Web Audio の音作りを移植)
 
 ## テスト
 
-Unity の Test Runner（EditMode）で実行する。`Window > General > Test Runner` を開いて **Run All**。
-
-コアが Unity 非依存なので、Unity を起動せずに実行することもできる。エディタがプロジェクトをロックしている間はこちらが早い:
+EditMode(純ロジック)と PlayMode(統合)の2本立て。
 
 ```bash
-"C:/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Data/DotNetSdk/dotnet.exe" "C:/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Data/DotNetSdk/sdk/8.0.318/Roslyn/bincore/csc.dll" -nologo -target:library -nostdlib+ -noconfig -r:"C:/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Data/NetStandard/ref/2.1.0/netstandard.dll" -out:core.dll $(find MyGame/Assets/Scripts/Core -name '*.cs')
+"C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe" -batchmode -nographics -projectPath SpaceShoot -runTests -testPlatform EditMode -testResults editmode.xml
 ```
 
-## 実装状況
+```bash
+"C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe" -batchmode -nographics -projectPath SpaceShoot -runTests -testPlatform PlayMode -testResults playmode.xml
+```
 
-**入っているもの**
+## ビルドと動作確認
 
-- 固定小数点の数値型（四則演算・平方根・ベクトル）
-- 状態を持たない決定論的な乱数
-- 移動・旋回・ジャンプ・重力
-- 軸に沿った箱との当たり判定、段差の乗り越え、移動範囲の制限
-- 3種類の蓄積量 — 勢い（速度から毎回求め直す）／熱（時間で戻る）／摩耗（減らない）
-- 設定値とステージ形状を含む版管理。版が違う記録は再生を拒否する
-- 記録の保存・読み込みと、先頭からの再計算による任意時点への復元
-- 自己診断（再現性・処理順・記録からの復元・版チェック）
+```bash
+# シーン・アセット参照・VFX・asmdef をまとめて再生成(clone 直後はこれ)
+"C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe" -batchmode -nographics -quit -projectPath SpaceShoot -executeMethod GravityZero.EditorTools.BatchTools.SetupAll
+```
 
-**まだ無いもの**
+```bash
+# Windows向けビルド
+"C:\Program Files\Unity\Hub\Editor\6000.5.4f1\Editor\Unity.exe" -batchmode -nographics -projectPath SpaceShoot -executeMethod GravityZero.EditorTools.BatchTools.BuildWindowsPlayer -gzoutput Build/GravityZero.exe
+```
 
-- 傾いた面（坂）の当たり判定 — 軸に沿った箱のみ対応
-- キャラクター同士の当たり判定と攻撃判定
-- 近傍探索・空間分割、遠景の簡略化、更新頻度の可変化
-- 権限に応じた情報の出し分け、先読み、ネットワーク同期
-- 状態のスナップショット（現状は常に先頭から再計算する）
+```bash
+# 自動デモを走らせてスクリーンショットを撮る(人が触らずに動作確認できる)
+Build/GravityZero.exe -gzcapture shots -screen-width 1600 -screen-height 900 -screen-fullscreen 0
+```
+
+エディタからは メニュー **SpaceShoot** に
+`Rebuild Game Scene` / `Rebuild Game Assets` / `Restore Assembly Definitions` / `Open Game Scene`。
 
 ## Git
 
-> **このリポジトリが持っているのはソースコードだけです。clone しても Unity プロジェクトとしては開けません。**
+> **このリポジトリが持っているのは自作のソースコードだけです。clone しても Unity プロジェクトとしてはそのまま開けません。**
 
-`.gitignore` はホワイトリスト方式で、いったん全てを除外したうえで次だけを戻しています。
+`.gitignore` はホワイトリスト方式で、いったん全てを除外したうえで
+`README.md` `.gitignore` と `Assets/_Game/**/*.cs` だけを戻している。
+購入アセット・`Library/`・`.meta`・シーン・マテリアル・`ProjectSettings/` は入っていない。
 
-| 対象 | |
-|---|---|
-| `*.cs` | C# ソース |
-| `*.shader` `*.hlsl` `*.cginc` `*.compute` | シェーダ |
-| `*.asmdef` `*.asmref` | アセンブリ定義（コードの分割単位） |
-| `README.md` `.gitignore` `.gitattributes` | リポジトリ自身の説明と設定 |
-
-シーン・マテリアル・`.meta`・`ProjectSettings/` は入っていません。秘匿情報や大きなバイナリは、ホワイトリストに載っていない以上そもそも混入しません。
-
-### Unity プロジェクトとして動かす場合
-
-1. Unity Hub で **3D URP** テンプレートから新規プロジェクトを作る
-2. `Assets/Scripts` と `Assets/Tests` をそのまま移す
-3. `Project Settings > Player` で Input System を有効にする（`Active Input Handling` を Input System に）
-4. `Project Settings > Tags and Layers` に `Player` タグを追加する
-5. メニュー `MyGame > シーン > シミュレーション版を作る` でシーンを生成する
-
-シーンはエディタ拡張から作り直せるので、マテリアルも含めて手作業での復元は不要です。
-
-### コードだけを動かす場合
-
-`Assets/Scripts/Core` は Unity に依存していないので、Unity を入れずにビルドもテストもできます（「テスト」を参照）。こちらは clone 直後にそのまま動きます。
+シーン・マテリアル・アセット参照・`.asmdef` はすべてエディタ拡張から再生成できるので、
+Unity プロジェクトに `Assets/_Game/Scripts` と `Assets/_Game/Tests` を置いて
+`BatchTools.SetupAll` を一度走らせれば復元できる(購入アセットは各自でインポートすること)。

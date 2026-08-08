@@ -95,10 +95,11 @@ namespace GravityZero
 
             IsBoosting = input.Boost && FreezeTimer <= 0f;
 
-            // ---------- ゼロシフト(短距離瞬間移動) ----------
-            if (input.Blink && BlinkCooldown <= 0f && input.HasDirection)
+            // ---------- ゼロシフト(前方への長距離瞬間移動) ----------
+            // 方向入力は不要。機首の向きへ一気に詰める「接近」の技として使う。
+            if (input.Blink && BlinkCooldown <= 0f)
             {
-                Vector3 dir = Rotation * input.LocalDirection;
+                Vector3 dir = Forward;
                 BlinkFrom = Position;
                 Position += dir * Tuning.BlinkDistance;
                 Velocity = dir * Tuning.BlinkExitSpeed;

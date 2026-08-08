@@ -198,20 +198,29 @@ namespace GravityZero.Tests
         // ---------- ゼロシフト ----------
 
         [Test]
-        public void Blink_TeleportsInInputDirection()
+        public void Blink_TeleportsFarForward()
         {
-            _model.Step(1f / 60f, new FlightInput { Blink = true, Strafe = 1f }, _mode, Idle);
+            _model.Step(1f / 60f, new FlightInput { Blink = true }, _mode, Idle);
             Assert.IsTrue(_model.BlinkedThisStep);
-            Assert.That(_model.Position.x, Is.EqualTo(Tuning.BlinkDistance).Within(8f));
+            Assert.That(_model.Position.z, Is.EqualTo(Tuning.BlinkDistance).Within(12f),
+                "機首方向へ長距離ワープする");
             Assert.Greater(_model.BlinkCooldown, 0f);
             Assert.Greater(_model.BlinkInvincible, 0f);
         }
 
         [Test]
-        public void Blink_RequiresDirectionInput()
+        public void Blink_FollowsShipHeadingNotInput()
         {
-            _model.Step(1f / 60f, new FlightInput { Blink = true }, _mode, Idle);
-            Assert.IsFalse(_model.BlinkedThisStep, "方向入力が無ければ発動しない");
+            _model.Rotation = Quaternion.Euler(0f, 90f, 0f); // 右を向く
+            _model.Step(1f / 60f, new FlightInput { Blink = true, Strafe = -1f }, _mode, Idle);
+            Assert.That(_model.Position.x, Is.EqualTo(Tuning.BlinkDistance).Within(12f),
+                "方向入力ではなく機首の向きへ飛ぶ");
+        }
+
+        [Test]
+        public void Blink_IsLongEnoughToCloseDistance()
+        {
+            Assert.Greater(Tuning.BlinkDistance, 300f, "間合いを一気に詰められる距離であること");
         }
 
         [Test]
@@ -222,7 +231,7 @@ namespace GravityZero.Tests
             Vector3 first = _model.Position;
             _model.Step(1f / 60f, input, _mode, Idle);
             Assert.IsFalse(_model.BlinkedThisStep, "クールダウン中は再発動しない");
-            Assert.Less((_model.Position - first).magnitude, Tuning.BlinkDistance * 0.5f);
+            Assert.Less((_model.Position - first).magnitude, Tuning.BlinkDistance * 0.2f);
         }
 
         [Test]

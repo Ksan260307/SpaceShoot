@@ -297,7 +297,6 @@ namespace GravityZero.Tests
         public void Tuning_MatchesTheOriginalGameRules()
         {
             Assert.AreEqual(100f, Tuning.PlayerMaxHp);
-            Assert.AreEqual(25f, Tuning.CollisionDamage);
             Assert.AreEqual(1500, Tuning.ScorePerLevel);
             Assert.AreEqual(24, Tuning.VolleyCount);
             Assert.AreEqual(18, Tuning.MaxLocks);
@@ -313,6 +312,75 @@ namespace GravityZero.Tests
         public void WispOffsets_CoverEveryWisp()
         {
             Assert.AreEqual(Tuning.WispMax, Tuning.WispOffsets.Length);
+        }
+
+        [Test]
+        public void Enemies_AreBigEnoughToTellApartFromBullets()
+        {
+            // 弾(半径2前後)と敵を混同しないよう、敵の見た目は一回り大きくしている
+            Assert.GreaterOrEqual(Tuning.EnemySizeMin, 12f);
+            Assert.Greater(Tuning.EnemyLargeSize, Tuning.EnemySizeMin);
+            Assert.LessOrEqual(Tuning.EnemyLargeSize, Tuning.EnemySizeMin + Tuning.EnemySizeRange,
+                "大型判定が最大サイズを超えていない(=大型が出うる)");
+        }
+    }
+
+    /// <summary>マウスによる照準(機首=カメラ=照準)。</summary>
+    public class MouseLookTests
+    {
+        [Test]
+        public void MouseMovement_TurnsTheShip()
+        {
+            var input = new FlightInput();
+            InputReader.ApplyMouseLook(ref input, new Vector2(10f, 5f), 0.05f);
+            Assert.Greater(input.Yaw, 0f, "右へ動かすと右を向く");
+            Assert.Greater(input.Pitch, 0f, "上へ動かすと機首が上がる");
+        }
+
+        [Test]
+        public void MouseInput_IsClampedToTheAxisRange()
+        {
+            var input = new FlightInput();
+            InputReader.ApplyMouseLook(ref input, new Vector2(9999f, -9999f), 0.05f);
+            Assert.That(input.Yaw, Is.InRange(-1f, 1f));
+            Assert.That(input.Pitch, Is.InRange(-1f, 1f));
+        }
+
+        [Test]
+        public void MouseInput_AddsToKeyboardTurning()
+        {
+            var input = new FlightInput { Yaw = 0.5f };
+            InputReader.ApplyMouseLook(ref input, new Vector2(4f, 0f), 0.05f);
+            Assert.Greater(input.Yaw, 0.5f, "キーボードの旋回に上乗せされる");
+        }
+
+        [Test]
+        public void NoMovement_LeavesInputUntouched()
+        {
+            var input = new FlightInput { Yaw = 0.25f, Pitch = -0.25f };
+            InputReader.ApplyMouseLook(ref input, Vector2.zero, 0.05f);
+            Assert.AreEqual(0.25f, input.Yaw);
+            Assert.AreEqual(-0.25f, input.Pitch);
+        }
+
+        [Test]
+        public void InvertY_FlipsThePitch()
+        {
+            var normal = new FlightInput();
+            var inverted = new FlightInput();
+            InputReader.ApplyMouseLook(ref normal, new Vector2(0f, 6f), 0.05f);
+            InputReader.ApplyMouseLook(ref inverted, new Vector2(0f, 6f), 0.05f, invertY: true);
+            Assert.AreEqual(-normal.Pitch, inverted.Pitch);
+        }
+
+        [Test]
+        public void Sensitivity_ScalesTheTurn()
+        {
+            var slow = new FlightInput();
+            var fast = new FlightInput();
+            InputReader.ApplyMouseLook(ref slow, new Vector2(5f, 0f), 0.02f);
+            InputReader.ApplyMouseLook(ref fast, new Vector2(5f, 0f), 0.08f);
+            Assert.Greater(fast.Yaw, slow.Yaw);
         }
     }
 

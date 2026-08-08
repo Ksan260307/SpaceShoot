@@ -17,6 +17,7 @@ namespace GravityZero
         private RectTransform _bossWrap, _radarRoot;
         private RadarView _radar;
         private Image _bossDirArrow;
+        private ScreenMarkerLayer _markers;
 
         // タイトル
         private RectTransform _titleRoot;
@@ -31,6 +32,8 @@ namespace GravityZero
         private Text _helpBody;
 
         public RadarView Radar => _radar;
+        /// <summary>ロックオン中の敵に付くマーカー。</summary>
+        public ScreenMarkerLayer Markers => _markers;
 
         /// <summary>UI一式を構築する。</summary>
         public void Build(GameAssets assets)
@@ -56,6 +59,14 @@ namespace GravityZero
                 Vector2.zero, Vector2.zero);
             hud.offsetMin = Vector2.zero;
             hud.offsetMax = Vector2.zero;
+
+            // ロックオンマーカー(他のHUDより先に作り、文字の下に描かれるようにする)
+            var markerRoot = UiFactory.CreatePanel("LockMarkers", hud, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            markerRoot.offsetMin = Vector2.zero;
+            markerRoot.offsetMax = Vector2.zero;
+            _markers = gameObject.AddComponent<ScreenMarkerLayer>();
+            _markers.Build(markerRoot, assets != null ? assets.IconLock : null);
 
             var tl = new Vector2(0f, 1f);
             var panel = UiFactory.CreatePanel("StatusPanel", hud, tl, tl, tl, new Vector2(24f, -24f),
@@ -156,8 +167,9 @@ namespace GravityZero
                 UiFactory.Dim, c, c, c, new Vector2(0f, -110f), new Vector2(600f, 34f));
 
             UiFactory.CreateText("TitleHint", _titleRoot,
-                "W/S スロットル(ダブルタップで宙返り / Uターン)  A/D 旋回(ダブルタップでバレルロール)\n" +
-                "↑↓ 機首  ←→ ロール  左ALT+方向 スライド  SPACE ショット  F ロックオン  E ブースト  Q ゼロシフト",
+                "マウス 照準(機首=カメラ)   左クリック ショット   右クリック 一斉ロックオン\n" +
+                "W/S スロットル(2回押しで宙返り / Uターン)   A/D 旋回(2回押しでバレルロール)   " +
+                "E ブースト   Q ゼロシフト(前方へ瞬間移動)",
                 20, TextAnchor.MiddleCenter, UiFactory.Dim, c, c, c, new Vector2(0f, -200f), new Vector2(1500f, 70f));
         }
 
@@ -360,6 +372,10 @@ namespace GravityZero
         {
             if (_helpBody == null) return;
             var sb = new StringBuilder();
+            sb.AppendLine("■ 照準(マウス)");
+            sb.AppendLine("  マウス移動   機首の向き = カメラの向き = ショットの照準");
+            sb.AppendLine("  左クリック   ショット      右クリック   一斉ロックオン");
+            sb.AppendLine();
             sb.AppendLine("■ 飛行(フィールド型・3D自由飛行)");
             sb.AppendLine("  W / S        スロットル(前進 / ブレーキ) ※入力が無くてもゆっくり自動前進します");
             sb.AppendLine("  A / D        旋回(横滑りを伴う)");
@@ -376,6 +392,11 @@ namespace GravityZero
             {
                 sb.AppendLine($"  {KeyConfig.DisplayName(keys.Get(action)),-10} {KeyConfig.Label(action)}");
             }
+            sb.AppendLine();
+            sb.AppendLine("■ ルール");
+            sb.AppendLine("  ・敵との接触ではダメージを受けません。被弾は敵弾だけです");
+            sb.AppendLine("  ・ゼロシフトは機首方向へ長距離ワープします(接近・離脱の両方に使えます)");
+            sb.AppendLine("  ・ロックオン中の敵には黄色いマーカーが付きます");
             sb.AppendLine();
             sb.AppendLine("■ 機体モード");
             for (int i = 0; i < FlightModes.Count; i++)

@@ -54,6 +54,7 @@ namespace GravityZero.EditorTools
 
             RegisterInBuildSettings();
             EnsureShadersIncluded();
+            TuneRenderPipeline();
 
             Debug.Log($"[GravityZero] シーンを生成しました: {ScenePath}");
         }
@@ -76,6 +77,11 @@ namespace GravityZero.EditorTools
             bloom.intensity.value = 1.15f;
             bloom.scatter.overrideState = true;
             bloom.scatter.value = 0.72f;
+            // 内蔵GPU向けにぼかしの段数を減らす(見た目はほぼ変わらない)
+            bloom.maxIterations.overrideState = true;
+            bloom.maxIterations.value = 4;
+            bloom.highQualityFiltering.overrideState = true;
+            bloom.highQualityFiltering.value = false;
 
             var tone = profile.Has<Tonemapping>() ? profile.components.Find(c => c is Tonemapping) as Tonemapping : profile.Add<Tonemapping>(true);
             tone.active = true;
@@ -136,6 +142,41 @@ namespace GravityZero.EditorTools
             }
             so.ApplyModifiedProperties();
             AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>
+        /// URP アセットをこのゲーム向けに軽くする。
+        /// 宇宙空間なので影も不透明コピーも深度テクスチャも使っておらず、
+        /// 内蔵GPUでは特に効くため既定で切っておく(Bloom用のHDRは残す)。
+        /// </summary>
+        public static void TuneRenderPipeline()
+        {
+            foreach (var guid in AssetDatabase.FindAssets("t:UniversalRenderPipelineAsset"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(path);
+                if (asset == null) continue;
+
+                asset.supportsCameraDepthTexture = false;
+                asset.supportsCameraOpaqueTexture = false;
+                asset.supportsHDR = true;
+
+                var so = new SerializedObject(asset);
+                SetBool(so, "m_MainLightShadowsSupported", false);
+                SetBool(so, "m_AdditionalLightShadowsSupported", false);
+                SetBool(so, "m_SoftShadowsSupported", false);
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                EditorUtility.SetDirty(asset);
+                Debug.Log($"[GravityZero] レンダリング設定を軽量化: {path}");
+            }
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void SetBool(SerializedObject so, string property, bool value)
+        {
+            var prop = so.FindProperty(property);
+            if (prop != null) prop.boolValue = value;
         }
 
         /// <summary>生成済みのシーンを開く。</summary>

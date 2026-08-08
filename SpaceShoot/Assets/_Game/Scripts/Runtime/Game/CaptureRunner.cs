@@ -56,6 +56,13 @@ namespace GravityZero
             yield return new WaitForSeconds(2.0f);
             yield return Shot("03_turn");
 
+            // ゼロシフト(前方への長距離ワープ)
+            input.Override = new FlightInput { Throttle = 0.5f, Blink = true };
+            yield return new WaitForSeconds(0.08f);
+            input.Override = new FlightInput { Throttle = 0.5f };
+            yield return new WaitForSeconds(0.25f);
+            yield return Shot("03b_zeroshift");
+
             // 宙返り(前進キーのダブルタップ)
             input.Override = new FlightInput { Throttle = 1f };
             yield return new WaitForSeconds(0.05f);
@@ -65,9 +72,9 @@ namespace GravityZero
             yield return new WaitForSeconds(0.45f);
             yield return Shot("04_loop");
 
-            // 一斉ロックオン
+            // 一斉ロックオン(捕捉した敵にマーカーが付く)
             input.Override = new FlightInput { Throttle = 0.6f, Yaw = 0.3f, Lock = true };
-            yield return new WaitForSeconds(1.6f);
+            yield return new WaitForSeconds(2.4f);
             yield return Shot("05_lockon");
             input.Override = new FlightInput { Throttle = 0.6f };
             yield return new WaitForSeconds(0.35f);
@@ -130,7 +137,8 @@ namespace GravityZero
             ScreenCapture.CaptureScreenshot(path);
             // 実際にファイルが書かれるまで数フレーム待つ
             for (int i = 0; i < 4; i++) yield return new WaitForEndOfFrame();
-            Debug.Log($"[GravityZero] screenshot: {path}");
+            float fps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 0f;
+            Debug.Log($"[GravityZero] screenshot: {name} ({fps:0.0} fps) -> {path}");
         }
     }
 }

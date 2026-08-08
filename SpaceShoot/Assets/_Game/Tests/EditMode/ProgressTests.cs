@@ -202,9 +202,11 @@ namespace GravityZero.Tests
         [Test]
         public void EnemyHp_ScalesWithSizeAndKind()
         {
-            Assert.AreEqual(1f, DifficultyCurve.EnemyHp(10f, EnemyKind.Rush, 1));
-            Assert.AreEqual(2f, DifficultyCurve.EnemyHp(15f, EnemyKind.Rush, 1), "大型は硬い");
-            Assert.AreEqual(2f, DifficultyCurve.EnemyHp(10f, EnemyKind.Gunner, 1), "砲撃型は硬い");
+            float small = Tuning.EnemyLargeSize - 4f;
+            float large = Tuning.EnemyLargeSize + 4f;
+            Assert.AreEqual(1f, DifficultyCurve.EnemyHp(small, EnemyKind.Rush, 1));
+            Assert.AreEqual(2f, DifficultyCurve.EnemyHp(large, EnemyKind.Rush, 1), "大型は硬い");
+            Assert.AreEqual(2f, DifficultyCurve.EnemyHp(small, EnemyKind.Gunner, 1), "砲撃型は硬い");
         }
 
         [Test]
@@ -259,13 +261,25 @@ namespace GravityZero.Tests
         public void BossFireInterval_HasFloor()
         {
             Assert.Greater(DifficultyCurve.BossFireInterval(1), DifficultyCurve.BossFireInterval(6));
-            Assert.AreEqual(0.9f, DifficultyCurve.BossFireInterval(100));
+            Assert.AreEqual(1.6f, DifficultyCurve.BossFireInterval(100));
+            Assert.GreaterOrEqual(DifficultyCurve.BossFireInterval(1), 1.6f, "序盤ほど間隔が空く");
         }
 
         [Test]
         public void BossRadialInterval_HasFloor()
         {
-            Assert.AreEqual(2.5f, DifficultyCurve.BossRadialInterval(100));
+            Assert.AreEqual(4f, DifficultyCurve.BossRadialInterval(100));
+        }
+
+        [Test]
+        public void EnemyFirePressure_IsGentleEnoughToSurvive()
+        {
+            // 弾幕でいきなり落とされないよう、発射間隔と威力に余裕を持たせている
+            Assert.GreaterOrEqual(Tuning.GunnerFireInterval, 3f);
+            Assert.LessOrEqual(Tuning.GunnerSpawnChance, 0.15f);
+            Assert.LessOrEqual(Tuning.EnemyShotDamage, 8f);
+            Assert.LessOrEqual(Tuning.BossShotDamage, 12f);
+            Assert.GreaterOrEqual(Tuning.BossRadialLevel, 5, "放射弾は十分レベルが上がってから");
         }
 
         [Test]
