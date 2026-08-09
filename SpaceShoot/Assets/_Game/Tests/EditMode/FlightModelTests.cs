@@ -161,19 +161,31 @@ namespace GravityZero.Tests
         [Test]
         public void Boost_ReachesHigherSpeedThanNormal()
         {
-            // アリーナの端で跳ね返って減速するため、道中の最高速で比べる
+            // アリーナの端で跳ね返って減速するため、道中の最高速で比べる。
+            // ブーストはゲージ制なので、燃料が続く2秒ぶんで見る
             float normal = PeakSpeed(new FlightInput { Throttle = 1f });
             float boosted = PeakSpeed(new FlightInput { Throttle = 1f, Boost = true });
 
             Assert.Greater(boosted, normal * 1.5f, "ブーストで大幅に速くなる");
-            Assert.IsTrue(_model.IsBoosting);
+        }
+
+        [Test]
+        public void Boost_IsLimitedByItsGauge()
+        {
+            var input = new FlightInput { Throttle = 1f, Boost = true };
+            for (int i = 0; i < 60; i++) _model.Step(1f / 60f, input, _mode, Idle);
+            Assert.IsTrue(_model.IsBoosting, "序盤は効いている");
+
+            for (int i = 0; i < 60 * 4; i++) _model.Step(1f / 60f, input, _mode, Idle);
+            Assert.IsFalse(_model.IsBoosting, "ゲージが尽きたら切れる");
+            Assert.AreEqual(0f, _model.Boost.Charge);
         }
 
         private float PeakSpeed(FlightInput input)
         {
             SetUp();
             float peak = 0f;
-            for (int i = 0; i < 240; i++)
+            for (int i = 0; i < 120; i++)
             {
                 _model.Step(1f / 60f, input, _mode, Idle);
                 peak = Mathf.Max(peak, _model.Speed);

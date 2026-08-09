@@ -13,7 +13,8 @@ namespace GravityZero
     {
         // HUD
         private Text _score, _level, _modeText, _subText, _gunText, _wispText, _comboText, _timerText, _warnText, _lockText;
-        private Image _hpFill, _subFill, _bossFill;
+        private Image _hpFill, _subFill, _bossFill, _boostFill;
+        private Image _damageFlash;
         private RectTransform _bossWrap, _radarRoot;
         private RadarView _radar;
         private Image _bossDirArrow;
@@ -21,7 +22,17 @@ namespace GravityZero
 
         // タイトル
         private RectTransform _titleRoot;
-        private Text _titleBest, _titleStartLevel;
+        private Text _titleBest;
+        private Button _startLevelButton;
+
+        // 画面から呼ばれる操作(GameDirector が差し込む)
+        public System.Action StartNormalRequested;
+        public System.Action StartChallengeRequested;
+        public System.Action StartFreeFlightRequested;
+        public System.Action CycleStartLevelRequested;
+        public System.Action HelpRequested;
+        public System.Action RestartRequested;
+        public System.Action ReturnToTitleRequested;
 
         // リザルト
         private RectTransform _resultRoot;
@@ -60,17 +71,25 @@ namespace GravityZero
             hud.offsetMin = Vector2.zero;
             hud.offsetMax = Vector2.zero;
 
+            // 被弾フラッシュ(画面全体を赤く染める。最背面に置く)
+            var flashRt = UiFactory.CreatePanel("DamageFlash", hud, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(1f, 0.15f, 0.2f, 0f));
+            flashRt.offsetMin = Vector2.zero;
+            flashRt.offsetMax = Vector2.zero;
+            _damageFlash = flashRt.GetComponent<Image>();
+            _damageFlash.enabled = false;
+
             // ロックオンマーカー(他のHUDより先に作り、文字の下に描かれるようにする)
             var markerRoot = UiFactory.CreatePanel("LockMarkers", hud, Vector2.zero, Vector2.one,
                 new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             markerRoot.offsetMin = Vector2.zero;
             markerRoot.offsetMax = Vector2.zero;
             _markers = gameObject.AddComponent<ScreenMarkerLayer>();
-            _markers.Build(markerRoot, assets != null ? assets.IconLock : null);
+            _markers.Build(markerRoot, UiFactory.RingSprite());
 
             var tl = new Vector2(0f, 1f);
             var panel = UiFactory.CreatePanel("StatusPanel", hud, tl, tl, tl, new Vector2(24f, -24f),
-                new Vector2(420f, 168f), new Color(0.02f, 0.05f, 0.1f, 0.55f));
+                new Vector2(420f, 192f), new Color(0.02f, 0.05f, 0.1f, 0.55f));
 
             _score = UiFactory.CreateText("Score", panel, "SCORE 0", 30, TextAnchor.UpperLeft, UiFactory.Cyan,
                 tl, tl, tl, new Vector2(16f, -12f), new Vector2(300f, 36f));
@@ -90,6 +109,10 @@ namespace GravityZero
                 new Vector2(388f, 8f), UiFactory.Cyan, out _subFill);
             UiFactory.CreateBar("HpGauge", panel, tl, tl, tl, new Vector2(16f, -140f),
                 new Vector2(388f, 16f), new Color(0.3f, 1f, 0.6f), out _hpFill);
+            UiFactory.CreateText("BoostLabel", panel, "BOOST", 13, TextAnchor.UpperLeft, UiFactory.Dim,
+                tl, tl, tl, new Vector2(16f, -160f), new Vector2(80f, 18f));
+            UiFactory.CreateBar("BoostGauge", panel, tl, tl, tl, new Vector2(76f, -162f),
+                new Vector2(328f, 10f), new Color(1f, 0.72f, 0.3f), out _boostFill);
 
             _comboText = UiFactory.CreateText("Combo", hud, "", 34, TextAnchor.UpperCenter, UiFactory.Gold,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -30f),
@@ -152,25 +175,31 @@ namespace GravityZero
 
             var c = new Vector2(0.5f, 0.5f);
             UiFactory.CreateText("TitleName", _titleRoot, "GRAVITY ZERO", 88, TextAnchor.MiddleCenter,
-                UiFactory.Cyan, c, c, c, new Vector2(0f, 230f), new Vector2(1200f, 110f));
-            UiFactory.CreateText("TitleSub", _titleRoot, "3D FIELD FLIGHT SHOOTER", 26, TextAnchor.MiddleCenter,
-                UiFactory.Dim, c, c, c, new Vector2(0f, 160f), new Vector2(1200f, 40f));
+                UiFactory.Cyan, c, c, c, new Vector2(0f, 300f), new Vector2(1200f, 110f));
+            UiFactory.CreateText("TitleSub", _titleRoot, "3D FLIGHT SHOOTER", 26, TextAnchor.MiddleCenter,
+                UiFactory.Dim, c, c, c, new Vector2(0f, 234f), new Vector2(1200f, 40f));
 
-            UiFactory.CreateText("TitleKeys", _titleRoot,
-                "[1] START      [2] CHALLENGE MODE      [3] FREE FLIGHT\n" +
-                "[L] START LEVEL      [H] HELP / KEY CONFIG",
-                26, TextAnchor.MiddleCenter, Color.white, c, c, c, new Vector2(0f, 10f), new Vector2(1400f, 90f));
+            var buttonSize = new Vector2(460f, 62f);
+            UiFactory.CreateButton("BtnStart", _titleRoot, "START", 30,
+                new Vector2(0f, 130f), buttonSize, () => StartNormalRequested?.Invoke());
+            UiFactory.CreateButton("BtnChallenge", _titleRoot, "CHALLENGE MODE  (2分・無敵)", 24,
+                new Vector2(0f, 56f), buttonSize, () => StartChallengeRequested?.Invoke(), UiFactory.Gold);
+            UiFactory.CreateButton("BtnFree", _titleRoot, "FREE FLIGHT  (フィールド型・自由飛行)", 24,
+                new Vector2(0f, -18f), buttonSize, () => StartFreeFlightRequested?.Invoke(),
+                new Color(0.55f, 1f, 0.75f));
+            _startLevelButton = UiFactory.CreateButton("BtnStartLevel", _titleRoot, "START LEVEL 1", 24,
+                new Vector2(0f, -92f), buttonSize, () => CycleStartLevelRequested?.Invoke(), UiFactory.Dim);
+            UiFactory.CreateButton("BtnHelp", _titleRoot, "HELP / 操作説明", 24,
+                new Vector2(0f, -166f), buttonSize, () => HelpRequested?.Invoke(), UiFactory.Dim);
 
-            _titleStartLevel = UiFactory.CreateText("TitleLevel", _titleRoot, "START LEVEL 1", 24,
-                TextAnchor.MiddleCenter, UiFactory.Gold, c, c, c, new Vector2(0f, -70f), new Vector2(600f, 34f));
             _titleBest = UiFactory.CreateText("TitleBest", _titleRoot, "BEST 0", 24, TextAnchor.MiddleCenter,
-                UiFactory.Dim, c, c, c, new Vector2(0f, -110f), new Vector2(600f, 34f));
+                UiFactory.Dim, c, c, c, new Vector2(0f, -226f), new Vector2(600f, 34f));
 
             UiFactory.CreateText("TitleHint", _titleRoot,
-                "マウス 照準(機首=カメラ)   左クリック ショット   右クリック 一斉ロックオン\n" +
-                "W/S スロットル(2回押しで宙返り / Uターン)   A/D 旋回(2回押しでバレルロール)   " +
-                "E ブースト   Q ゼロシフト(前方へ瞬間移動)",
-                20, TextAnchor.MiddleCenter, UiFactory.Dim, c, c, c, new Vector2(0f, -200f), new Vector2(1500f, 70f));
+                "通常プレイとチャレンジは奥行型(奥から来る敵を撃つ)、フリーフライトはフィールド型(3D自由飛行)です\n" +
+                "マウス 照準   左クリック ショット   右クリック 一斉ロックオン   " +
+                "E ブースト   Q ゼロシフト   H ヘルプ",
+                20, TextAnchor.MiddleCenter, UiFactory.Dim, c, c, c, new Vector2(0f, -300f), new Vector2(1500f, 70f));
         }
 
         // ------------------------------------------------------------------ リザルト
@@ -197,8 +226,11 @@ namespace GravityZero
                 UiFactory.Cyan, c, c, c, new Vector2(0f, -20f), new Vector2(800f, 36f));
             _resultRanking = UiFactory.CreateText("ResultRanking", _resultRoot, "", 22, TextAnchor.UpperCenter,
                 UiFactory.Dim, c, c, c, new Vector2(0f, -160f), new Vector2(800f, 180f));
-            UiFactory.CreateText("ResultHint", _resultRoot, "[R] RESTART      [T] TITLE", 26,
-                TextAnchor.MiddleCenter, Color.white, c, c, c, new Vector2(0f, -260f), new Vector2(900f, 40f));
+            UiFactory.CreateButton("BtnRestart", _resultRoot, "RESTART", 26,
+                new Vector2(-150f, -290f), new Vector2(270f, 60f), () => RestartRequested?.Invoke());
+            UiFactory.CreateButton("BtnResultTitle", _resultRoot, "TITLE", 26,
+                new Vector2(150f, -290f), new Vector2(270f, 60f), () => ReturnToTitleRequested?.Invoke(),
+                UiFactory.Dim);
         }
 
         // ------------------------------------------------------------------ ヘルプ
@@ -215,8 +247,11 @@ namespace GravityZero
                 UiFactory.Cyan, c, c, c, new Vector2(0f, 330f), new Vector2(900f, 70f));
             _helpBody = UiFactory.CreateText("HelpBody", _helpRoot, "", 22, TextAnchor.UpperLeft, Color.white,
                 c, c, c, new Vector2(0f, -30f), new Vector2(1300f, 620f));
-            UiFactory.CreateText("HelpHint", _helpRoot, "[H] 再開      [T] タイトルへ戻る", 24,
-                TextAnchor.MiddleCenter, UiFactory.Dim, c, c, c, new Vector2(0f, -390f), new Vector2(900f, 40f));
+            UiFactory.CreateButton("BtnResume", _helpRoot, "とじる / 再開", 24,
+                new Vector2(-150f, -400f), new Vector2(270f, 56f), () => HelpRequested?.Invoke());
+            UiFactory.CreateButton("BtnHelpTitle", _helpRoot, "タイトルへ戻る", 24,
+                new Vector2(150f, -400f), new Vector2(270f, 56f), () => ReturnToTitleRequested?.Invoke(),
+                UiFactory.Dim);
         }
 
         // ------------------------------------------------------------------ 更新API
@@ -285,6 +320,31 @@ namespace GravityZero
             _warnText.text = message ?? "";
         }
 
+        /// <summary>ブーストの残量。空に近いほど赤く見せる。</summary>
+        public void SetBoost(float ratio, bool exhausted)
+        {
+            UiFactory.SetBar(_boostFill, ratio);
+            if (_boostFill == null) return;
+            _boostFill.color = exhausted
+                ? new Color(1f, 0.35f, 0.3f, 0.5f + Mathf.PingPong(Time.time * 3f, 0.5f))
+                : new Color(1f, 0.72f, 0.3f);
+        }
+
+        /// <summary>
+        /// 被弾したときの赤いフラッシュ。
+        /// 弾が小さくて「いつ当たったか分からない」のを防ぐための一番強い合図。
+        /// </summary>
+        public void SetDamageFlash(float amount)
+        {
+            if (_damageFlash == null) return;
+            float a = Mathf.Clamp01(amount);
+            _damageFlash.color = new Color(1f, 0.15f, 0.2f, a * 0.42f);
+            if (_damageFlash.enabled != a > 0.001f) _damageFlash.enabled = a > 0.001f;
+        }
+
+        /// <summary>いまの被弾フラッシュの強さ(テスト用)。</summary>
+        public float DamageFlash => _damageFlash != null ? _damageFlash.color.a : 0f;
+
         public void SetBoss(bool active, float ratio)
         {
             if (_bossWrap == null) return;
@@ -331,7 +391,7 @@ namespace GravityZero
         public void SetTitleInfo(int best, int startLevel)
         {
             if (_titleBest != null) _titleBest.text = "BEST " + best;
-            if (_titleStartLevel != null) _titleStartLevel.text = "START LEVEL " + startLevel;
+            UiFactory.SetButtonLabel(_startLevelButton, "START LEVEL " + startLevel);
         }
 
         public void SetResult(bool challenge, int score, int kills, int maxCombo, int graze, int best,
@@ -368,24 +428,37 @@ namespace GravityZero
             }
         }
 
-        public void SetHelpText(KeyConfig keys, FlightModeDef mode)
+        public void SetHelpText(KeyConfig keys, FlightModeDef mode, FlightStyle style = FlightStyle.Depth)
         {
             if (_helpBody == null) return;
             var sb = new StringBuilder();
             sb.AppendLine("■ 照準(マウス)");
-            sb.AppendLine("  マウス移動   機首の向き = カメラの向き = ショットの照準");
+            sb.AppendLine("  マウス移動   照準(奥行型では自機の上下左右、フィールド型では機首の向き)");
             sb.AppendLine("  左クリック   ショット      右クリック   一斉ロックオン");
             sb.AppendLine();
-            sb.AppendLine("■ 飛行(フィールド型・3D自由飛行)");
-            sb.AppendLine("  W / S        スロットル(前進 / ブレーキ) ※入力が無くてもゆっくり自動前進します");
-            sb.AppendLine("  A / D        旋回(横滑りを伴う)");
-            sb.AppendLine("  ↑ / ↓       機首の上げ下げ      ← / →   ロール");
-            sb.AppendLine("  左ALT + 方向 平行移動(スライド)");
-            sb.AppendLine();
-            sb.AppendLine("■ 曲技飛行(スターフォックス風)");
-            sb.AppendLine("  W を2回        宙返り(前方へ一回転)");
-            sb.AppendLine("  S を2回        Uターン(進行方向を反転)");
-            sb.AppendLine("  A / D を2回    バレルロール(実行中は敵弾を弾く)");
+
+            if (style == FlightStyle.Depth)
+            {
+                sb.AppendLine("■ 飛行(奥行型:通常プレイ / チャレンジ)");
+                sb.AppendLine("  W / S / ↑ / ↓   上下移動        A / D / ← / →   左右移動");
+                sb.AppendLine("  前進は自動。E のブーストで一気に加速します");
+                sb.AppendLine("  ※ 宙返り・Uターン・バレルロールは奥行型では使えません");
+                sb.AppendLine("  ※ ゼロシフト(Q)は左右への瞬間移動になります");
+            }
+            else
+            {
+                sb.AppendLine("■ 飛行(フィールド型:フリーフライト)");
+                sb.AppendLine("  W / S        スロットル(前進 / ブレーキ) ※入力が無くてもゆっくり自動前進します");
+                sb.AppendLine("  A / D        旋回(横滑りを伴う)");
+                sb.AppendLine("  ↑ / ↓       機首の上げ下げ      ← / →   ロール");
+                sb.AppendLine("  左ALT + 方向 平行移動(スライド)");
+                sb.AppendLine();
+                sb.AppendLine("■ 曲技飛行(スターフォックス風・フィールド型のみ)");
+                sb.AppendLine("  W を2回        宙返り(前方へ一回転)");
+                sb.AppendLine("  S を2回        Uターン(進行方向を反転)");
+                sb.AppendLine("  A / D を2回    バレルロール(実行中は敵弾を弾く)");
+                sb.AppendLine("  Q             ゼロシフト(前方へ長距離ワープ)");
+            }
             sb.AppendLine();
             sb.AppendLine("■ 武装");
             foreach (var action in KeyConfig.AllActions)
@@ -395,8 +468,8 @@ namespace GravityZero
             sb.AppendLine();
             sb.AppendLine("■ ルール");
             sb.AppendLine("  ・敵との接触ではダメージを受けません。被弾は敵弾だけです");
-            sb.AppendLine("  ・ゼロシフトは機首方向へ長距離ワープします(接近・離脱の両方に使えます)");
-            sb.AppendLine("  ・ロックオン中の敵には黄色いマーカーが付きます");
+            sb.AppendLine("  ・ロックオン中の敵には青い円のマーカーが付きます");
+            sb.AppendLine("  ・2.5秒以内に倒し続けるとコンボ、敵すれすれの通過でグレイズボーナス");
             sb.AppendLine();
             sb.AppendLine("■ 機体モード");
             for (int i = 0; i < FlightModes.Count; i++)

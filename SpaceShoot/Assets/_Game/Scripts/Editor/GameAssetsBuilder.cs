@@ -18,6 +18,7 @@ namespace GravityZero.EditorTools
 
         private const string ProjectileDir = "Assets/Magic Pig Games (Infinity PBR)/Unique Projectiles Volume 2";
         private const string IconDir = "Assets/FlexUnit/SpaceGameIconSet/Sprites/Icons";
+        private const string EnemyMeshDir = "Assets/_Game/Art/Enemies";
 
         [MenuItem("SpaceShoot/Rebuild Game Assets")]
         public static GameAssets Rebuild()
@@ -55,6 +56,10 @@ namespace GravityZero.EditorTools
             assets.BigExplosionVfx = Vfx(Impact("Hit Fireball05 Orange"), "BigExplosion", new Color(1f, 0.8f, 0.45f));
             assets.MuzzleVfx = Vfx(Muzzle("Muzzle Orb03 Blue"), "Muzzle", new Color(0.65f, 0.95f, 1f));
 
+            // ---------- 敵機メッシュ (Blender) ----------
+            assets.EnemyMesh = EnemyMesh("mook_fighter");
+            assets.BossMesh = EnemyMesh("boss_dreadnought");
+
             // ---------- HUDアイコン ----------
             assets.IconShip = Icon("SpaceShip");
             assets.IconLock = Icon("Lock");
@@ -74,11 +79,16 @@ namespace GravityZero.EditorTools
             AssetDatabase.Refresh();
 
             Debug.Log($"[GravityZero] GameAssets を更新しました: skybox={Name(assets.Skybox)} bgm={Name(assets.Bgm)} " +
-                      $"shot={Name(assets.PlayerShotVfx)} explosion={Name(assets.ExplosionVfx)} icon={Name(assets.IconShip)}");
+                      $"shot={Name(assets.PlayerShotVfx)} explosion={Name(assets.ExplosionVfx)} icon={Name(assets.IconShip)} " +
+                      $"enemy={Name(assets.EnemyMesh)}({Sub(assets.EnemyMesh)}) boss={Name(assets.BossMesh)}({Sub(assets.BossMesh)})");
             return assets;
         }
 
         private static string Name(Object o) => o != null ? o.name : "(none)";
+
+        /// <summary>メッシュの寸法とサブメッシュ数。取り込み倍率の取り違えはここで気付ける。</summary>
+        private static string Sub(Mesh m)
+            => m != null ? $"sub={m.subMeshCount} r={m.bounds.extents.magnitude:0.00}" : "-";
 
         /// <summary>購入プレハブから、URPで正しく描けるVFX複製を作る。</summary>
         private static GameObject Vfx(GameObject source, string name, Color color)
@@ -94,6 +104,54 @@ namespace GravityZero.EditorTools
             => Load<GameObject>($"{ProjectileDir}/Particles/Muzzles/Unique Projectiles Vol 2 - {name}.prefab");
 
         private static Sprite Icon(string name) => LoadSprite($"{IconDir}/{name}.png");
+
+        /// <summary>
+        /// Blender で書き出した機体メッシュを読む。
+        ///
+        /// メッシュは「半径ほぼ1」で作ってあり、ゲーム側はそこへ Size を掛ける前提なので、
+        /// FBX 側の単位設定に振り回されないようインポート倍率を明示的に 1 に固定する。
+        /// マテリアルは MaterialFactory がコードで作るため取り込まない。
+        /// </summary>
+        private static Mesh EnemyMesh(string name)
+        {
+            string path = $"{EnemyMeshDir}/{name}.fbx";
+            var importer = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (importer == null)
+            {
+                Debug.LogWarning($"[GravityZero] 機体メッシュが見つかりません: {path}(多面体で代用します)");
+                return null;
+            }
+
+            bool dirty = false;
+            if (importer.useFileScale) { importer.useFileScale = false; dirty = true; }
+            if (!Mathf.Approximately(importer.globalScale, 1f)) { importer.globalScale = 1f; dirty = true; }
+            if (importer.materialImportMode != ModelImporterMaterialImportMode.None)
+            {
+                importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                dirty = true;
+            }
+            // アニメーションもリグも持たない静的メッシュなので、読み込む物を絞る
+            if (importer.animationType != ModelImporterAnimationType.None)
+            {
+                importer.animationType = ModelImporterAnimationType.None;
+                dirty = true;
+            }
+            if (importer.importCameras || importer.importLights || importer.importBlendShapes)
+            {
+                importer.importCameras = false;
+                importer.importLights = false;
+                importer.importBlendShapes = false;
+                dirty = true;
+            }
+            if (dirty) importer.SaveAndReimport();
+
+            foreach (var obj in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (obj is Mesh mesh) return mesh;
+            }
+            Debug.LogWarning($"[GravityZero] {path} にメッシュが入っていません");
+            return null;
+        }
 
         private static Sprite LoadSprite(string path)
         {

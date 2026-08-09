@@ -11,6 +11,22 @@ namespace GravityZero
         Free,
     }
 
+    /// <summary>飛び方の型。モードによって使い分ける。</summary>
+    public enum FlightStyle
+    {
+        /// <summary>
+        /// 奥行型。機首は常に前を向き、上下左右へ動いて奥から来る敵を撃つ。
+        /// 通常プレイとチャレンジモードはこちら。
+        /// </summary>
+        Depth,
+
+        /// <summary>
+        /// フィールド型。3D空間を自由に飛び回れる。曲技飛行が使えるのはこちらだけ。
+        /// フリーフライトモードで使う。
+        /// </summary>
+        Field,
+    }
+
     /// <summary>画面遷移の状態。</summary>
     public enum GameState
     {

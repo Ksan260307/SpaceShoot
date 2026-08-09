@@ -91,6 +91,17 @@ namespace GravityZero
             uiGo.transform.SetParent(transform, false);
             Ui = uiGo.AddComponent<GameUi>();
 
+            // タイトルなどのボタンを押せるようにする(Input System 用の入力モジュール)
+            if (UnityEngine.EventSystems.EventSystem.current == null)
+            {
+                var eventGo = new GameObject("EventSystem");
+                eventGo.transform.SetParent(transform, false);
+                eventGo.AddComponent<UnityEngine.EventSystems.EventSystem>();
+                var module = eventGo.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+                // コードから足した場合は入力アクションが空なので、既定の割り当てを入れる
+                module.AssignDefaultActions();
+            }
+
             // ---------- ゲーム進行 ----------
             // Awake が走る前に参照を差し込む必要があるため、いったん無効な状態で作る
             var gameGo = new GameObject("GameDirector");

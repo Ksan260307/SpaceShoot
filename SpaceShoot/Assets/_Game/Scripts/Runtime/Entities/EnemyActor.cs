@@ -8,22 +8,17 @@ namespace GravityZero
         public Mesh Mesh;
         /// <summary>形の比率。突撃型は前後に尖り、蛇行型は横に広い刃形になる。</summary>
         public Vector3 ShapeScale = Vector3.one;
-        /// <summary>装甲(陰影のつく本体)。</summary>
-        public Material Shell;
-        /// <summary>本体の少し外側に重ねるネオンの輪郭。</summary>
-        public Material Glow;
-        /// <summary>さらに外側の淡いハロー。</summary>
-        public Material Halo;
+        /// <summary>装甲のサブメッシュ4枚ぶん(MaterialFactory.ShipMaterials の並び)。</summary>
+        public Material[] Materials;
         public Color Tint = Color.white;
     }
 
     /// <summary>
     /// 雑魚敵。思考は EnemyBrain(純ロジック)に委ね、ここでは見た目と当たり判定を持つ。
     ///
-    /// 見た目は3層構成:
-    ///   Shell … 陰影のつく装甲(形が分かる)
-    ///   Glow  … 装甲の少し外側に重ねた加算合成のネオン(遠くからでも色で識別できる)
-    ///   Halo  … さらに外側の淡い光(弾の点と違い「機体がいる」と分かる)
+    /// 見た目は機体メッシュ1枚だけ。発光部(目・噴射)はサブメッシュのマテリアルが受け持つ。
+    /// 以前は外周に光の球を重ねていたが、機体が色の玉に見えてしまうため廃止した。
+    /// ロック中であることは HUD のマーカーで示す。
     /// </summary>
     public sealed class EnemyActor : PooledActor, ILockTarget
     {
@@ -34,16 +29,8 @@ namespace GravityZero
         public Color TintColor = Color.white;
 
         public Transform Shell;
-        public Transform Glow;
-        public Transform Halo;
         public MeshFilter ShellFilter;
-        public MeshFilter GlowFilter;
         public MeshRenderer ShellRenderer;
-        public MeshRenderer GlowRenderer;
-        public MeshRenderer HaloRenderer;
-
-        /// <summary>装甲に対するネオン輪郭の膨らみ。</summary>
-        private const float GlowScale = 1.08f;
 
         public Vector3 TargetPosition => transform.position;
         public bool IsAlive => IsActive;
@@ -58,6 +45,10 @@ namespace GravityZero
 
         public void Setup(EnemySpawnInfo info, EnemyLook look)
         {
+            Vector3 forward = info.StationForward.sqrMagnitude > 1e-4f
+                ? info.StationForward.normalized
+                : Vector3.forward;
+
             State = new EnemyState
             {
                 Position = info.Position,
@@ -66,6 +57,15 @@ namespace GravityZero
                 FireTimer = info.FireTimer,
                 CruiseSpeed = info.CruiseSpeed,
                 Velocity = Vector3.zero,
+
+                // 進入から始め、持ち場(自機の前方)を目指す
+                Phase = EnemyPhase.Approach,
+                PhaseTimer = Tuning.EnemyApproachTimeout,
+                StationForward = forward,
+                StationLateral = info.Position - forward * Vector3.Dot(info.Position, forward),
+                EngageDistance = info.EngageDistance > 1f
+                    ? info.EngageDistance
+                    : EnemyBrain.EngageDistance(info.Kind),
             };
             Hp = info.Hp;
             Size = info.Size;
@@ -79,16 +79,9 @@ namespace GravityZero
             TintColor = look.Tint;
 
             if (ShellFilter != null && look.Mesh != null) ShellFilter.sharedMesh = look.Mesh;
-            if (GlowFilter != null && look.Mesh != null) GlowFilter.sharedMesh = look.Mesh;
-            if (ShellRenderer != null && look.Shell != null) ShellRenderer.sharedMaterial = look.Shell;
-            if (GlowRenderer != null && look.Glow != null) GlowRenderer.sharedMaterial = look.Glow;
-            if (HaloRenderer != null && look.Halo != null) HaloRenderer.sharedMaterial = look.Halo;
+            if (ShellRenderer != null && look.Materials != null) ShellRenderer.sharedMaterials = look.Materials;
 
-            Vector3 shape = look.ShapeScale * Size;
-            if (Shell != null) Shell.localScale = shape;
-            if (Glow != null) Glow.localScale = shape * GlowScale;
-            // ハローは加算合成なので、広げすぎると内蔵GPUで重くなる。控えめにする
-            if (Halo != null) Halo.localScale = Vector3.one * (Size * 1.35f);
+            if (Shell != null) Shell.localScale = look.ShapeScale * Size;
         }
 
         public override void OnSpawned()
@@ -103,9 +96,10 @@ namespace GravityZero
         }
 
         /// <summary>1フレーム進める。</summary>
-        public bool Step(float dt, Vector3 playerPosition, int level, out bool wantsFire)
+        public bool Step(float dt, PlayerAnchor player, int level, out EnemyFireOrder fire,
+            FlightStyle style = FlightStyle.Field)
         {
-            EnemyBrain.Step(ref State, playerPosition, level, dt, out wantsFire);
+            EnemyBrain.Step(ref State, player, level, dt, out fire);
             transform.position = State.Position;
 
             // 進行方向へ機首を向けつつ、ゆっくり自転させて「機械」らしさを出す
@@ -116,14 +110,7 @@ namespace GravityZero
                     Mathf.Min(1f, dt * 4f));
             }
 
-            // ロック中は輪郭を強く明滅させ、狙われていることを分かりやすくする
-            if (Glow != null && Shell != null)
-            {
-                float pulse = IsLocked ? GlowScale + Mathf.PingPong(Time.time * 2.5f, 0.18f) : GlowScale;
-                Glow.localScale = Shell.localScale * pulse;
-            }
-
-            return !EnemyBrain.ShouldDespawn(State.Position, playerPosition);
+            return !EnemyBrain.ShouldDespawn(State, player.Position, style);
         }
 
         /// <summary>重力球に吸われる。</summary>

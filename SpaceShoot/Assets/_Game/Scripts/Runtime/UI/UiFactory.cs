@@ -115,6 +115,93 @@ namespace GravityZero
             rt.localScale = new Vector3(Mathf.Clamp01(ratio), 1f, 1f);
         }
 
+        /// <summary>
+        /// 押せるボタン。タイトルやリザルトはキー操作だけでなくクリックでも進めるようにする。
+        /// </summary>
+        public static Button CreateButton(string name, Transform parent, string label, int fontSize,
+            Vector2 anchoredPos, Vector2 size, System.Action onClick, Color? accent = null)
+        {
+            Color tint = accent ?? Cyan;
+            var c = new Vector2(0.5f, 0.5f);
+
+            var rt = CreatePanel(name, parent, c, c, c, anchoredPos, size,
+                new Color(0.05f, 0.11f, 0.19f, 0.92f));
+            var image = rt.GetComponent<Image>();
+            image.raycastTarget = true;
+
+            var button = rt.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.6f, 1.7f, 1.9f, 1f);
+            colors.pressedColor = new Color(0.7f, 0.8f, 0.9f, 1f);
+            colors.selectedColor = colors.highlightedColor;
+            colors.fadeDuration = 0.08f;
+            button.colors = colors;
+            if (onClick != null) button.onClick.AddListener(() => onClick());
+
+            var text = CreateText(name + "_Label", rt, label, fontSize, TextAnchor.MiddleCenter, tint,
+                Vector2.zero, Vector2.one, c, Vector2.zero, Vector2.zero);
+            var trt = text.rectTransform;
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+
+            return button;
+        }
+
+        /// <summary>ボタンの表示文字を差し替える。</summary>
+        public static void SetButtonLabel(Button button, string label)
+        {
+            if (button == null) return;
+            var text = button.GetComponentInChildren<Text>();
+            if (text != null) text.text = label;
+        }
+
+        private static Sprite _ring;
+
+        /// <summary>
+        /// 細い円のスプライトをコードで生成する(ロックオンのマーカー用)。
+        /// 鍵アイコンより主張が少なく、機体に重ねても形が見える。
+        /// </summary>
+        public static Sprite RingSprite()
+        {
+            if (_ring != null) return _ring;
+
+            const int size = 128;
+            const float radius = 0.44f;     // テクスチャ幅に対する半径
+            const float thickness = 0.022f; // 線の太さ
+            const float feather = 0.012f;   // 縁のぼかし
+
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "LockRing",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size - 0.5f;
+                    float dy = (y + 0.5f) / size - 0.5f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float edge = Mathf.Abs(d - radius);
+                    float a = 1f - Mathf.Clamp01((edge - thickness * 0.5f) / feather);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(a));
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+
+            _ring = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+            _ring.name = "LockRing";
+            return _ring;
+        }
+
         public static Image CreateIcon(string name, Transform parent, Sprite sprite, Vector2 anchorMin,
             Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPos, Vector2 size, Color color)
         {

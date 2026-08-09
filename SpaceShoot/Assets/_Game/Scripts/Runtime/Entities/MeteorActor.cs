@@ -53,14 +53,25 @@ namespace GravityZero
             return Hp <= 0f;
         }
 
-        /// <summary>自機から離れた位置へ再配置する。</summary>
-        public void Respawn(Vector3 playerPosition, IRandomSource rng)
+        /// <summary>自機から離れた位置へ再配置する。奥行型では奥から流れ直す。</summary>
+        public void Respawn(Vector3 playerPosition, IRandomSource rng, FlightStyle style = FlightStyle.Field)
         {
-            Vector3 dir = rng.OnUnitSphere();
-            float dist = Tuning.SpawnDistance + rng.Value01() * 600f;
-            Vector3 pos = playerPosition + dir * dist;
-            float r = pos.magnitude;
-            if (r > Tuning.MeteorFieldRadius && r > 1e-4f) pos = pos / r * Tuning.MeteorFieldRadius;
+            Vector3 pos;
+            if (style == FlightStyle.Depth)
+            {
+                pos = new Vector3(
+                    rng.Signed() * 900f,
+                    rng.Signed() * 550f,
+                    playerPosition.z + 1400f + rng.Value01() * 300f);
+            }
+            else
+            {
+                Vector3 dir = rng.OnUnitSphere();
+                float dist = Tuning.SpawnDistance + rng.Value01() * 600f;
+                pos = playerPosition + dir * dist;
+                float r = pos.magnitude;
+                if (r > Tuning.MeteorFieldRadius && r > 1e-4f) pos = pos / r * Tuning.MeteorFieldRadius;
+            }
             Place(pos, Tuning.MeteorSizeMin + rng.Value01() * Tuning.MeteorSizeRange, rng);
         }
     }

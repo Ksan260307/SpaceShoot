@@ -31,6 +31,12 @@ namespace GravityZero
         [Tooltip("発射炎")] public GameObject MuzzleVfx;
         [Tooltip("ハルバードの照射")] public GameObject BeamVfx;
 
+        [Header("敵機メッシュ (Blender / Assets/_Game/Art/Enemies)")]
+        [Tooltip("雑魚機。機首が +Z、半径がほぼ1になるよう作ってある")]
+        public Mesh EnemyMesh;
+        [Tooltip("ボス機の装甲球。自転前提の放射対称、半径はほぼ1")]
+        public Mesh BossMesh;
+
         [Header("HUD Icons (FlexUnit / Space Game Icon Set)")]
         public Sprite IconShip;
         public Sprite IconLock;

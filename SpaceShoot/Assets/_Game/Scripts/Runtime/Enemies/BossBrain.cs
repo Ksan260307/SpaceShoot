@@ -30,16 +30,30 @@ namespace GravityZero
         /// <summary>
         /// 1フレーム進める。position は呼び出し側で受け取って反映する。
         /// </summary>
-        public BossAction Step(float dt, ref Vector3 position, Vector3 playerPosition, int level)
+        public BossAction Step(float dt, ref Vector3 position, Vector3 playerPosition, int level,
+            FlightStyle style = FlightStyle.Field)
         {
             Time += dt;
 
-            // 自機の周囲を、時間で揺れる軌道でうろつく
             float a = Time * 0.5f;
             float b = Time * 0.83f;
-            Vector3 orbit = new Vector3(Mathf.Sin(a), Mathf.Sin(b) * 0.45f, Mathf.Cos(a));
-            if (orbit.sqrMagnitude < 1e-4f) orbit = Vector3.forward;
-            Vector3 target = playerPosition + orbit.normalized * Tuning.BossKeepDistance;
+
+            Vector3 target;
+            if (style == FlightStyle.Depth)
+            {
+                // 奥行型:自機の前方に居座り、左右へ大きく振れる
+                target = new Vector3(
+                    playerPosition.x * 0.2f + Mathf.Sin(a) * 160f,
+                    playerPosition.y * 0.15f + Mathf.Sin(b) * 70f,
+                    playerPosition.z + Tuning.BossKeepDistance);
+            }
+            else
+            {
+                // フィールド型:自機の周囲を、時間で揺れる軌道でうろつく
+                Vector3 orbit = new Vector3(Mathf.Sin(a), Mathf.Sin(b) * 0.45f, Mathf.Cos(a));
+                if (orbit.sqrMagnitude < 1e-4f) orbit = Vector3.forward;
+                target = playerPosition + orbit.normalized * Tuning.BossKeepDistance;
+            }
 
             position = Vector3.Lerp(position, target, Mathf.Min(1f, dt * 0.9f));
 

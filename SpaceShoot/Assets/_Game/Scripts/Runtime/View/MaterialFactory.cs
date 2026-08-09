@@ -79,6 +79,32 @@ namespace GravityZero
             return m;
         });
 
+        /// <summary>
+        /// Blender で作った機体メッシュ(雑魚機・ボス機)に割り当てる4枚組。
+        ///
+        /// サブメッシュの順番は Blender 側のマテリアルスロット順と対応していて、
+        ///   [0] 装甲  [1] 差し色  [2] 発光ライン  [3] 高温部(瞳・噴射)
+        /// で固定してある。順番を変えるときは .blend 側もあわせて直すこと。
+        ///
+        /// 敵の種類ごとの色は1色だけ渡し、ここで明度と発光量に振り分ける。
+        /// こうすると種類が増えても配色が破綻しない。
+        ///
+        /// 装甲だけは種類色をほとんど乗せない。全体を種類色で染めると
+        /// 「黒い装甲に色が差している」という造形が潰れて、のっぺり見えるため。
+        /// 見分けは差し色・発光・ハローが受け持つ。
+        /// </summary>
+        public static Material[] ShipMaterials(Color color)
+        {
+            var armor = Color.Lerp(new Color(0.06f, 0.06f, 0.08f), color, 0.16f);
+            return new[]
+            {
+                Hull(armor),
+                Hull(color * 0.5f),
+                Emissive(color, 3f),
+                Emissive(Color.Lerp(color, Color.white, 0.5f), 5f),
+            };
+        }
+
         /// <summary>半透明の輪郭表示(ロック範囲・境界警告)。</summary>
         public static Material Transparent(Color color) => Get($"tr_{ColorUtility.ToHtmlStringRGBA(color)}", () =>
         {

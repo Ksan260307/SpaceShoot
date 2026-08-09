@@ -25,6 +25,17 @@ namespace GravityZero
             return go;
         }
 
+        /// <summary>サブメッシュごとにマテリアルを割り当てる版(Blender 製のメッシュ用)。</summary>
+        public static GameObject MakeMeshObject(string name, Mesh mesh, Material[] materials, Transform parent = null)
+        {
+            var go = MakeMeshObject(name, mesh, materials != null && materials.Length > 0 ? materials[0] : null, parent);
+            if (materials != null && materials.Length > 0)
+            {
+                go.GetComponent<MeshRenderer>().sharedMaterials = materials;
+            }
+            return go;
+        }
+
         /// <summary>自機を組み立てる。</summary>
         public static PlayerShipView CreatePlayerShip(Transform parent, Color accent)
         {
@@ -113,8 +124,7 @@ namespace GravityZero
         }
 
         /// <summary>
-        /// 敵1機ぶんの入れ物。弾と見分けがつくよう、
-        /// 「装甲(陰影あり)+ 発光コア + 外周のハロー」の3層で組み立てる。
+        /// 敵1機ぶんの入れ物。「機体 + 外周のハロー」の2層で組み立てる。
         /// メッシュ・色・形の比率は出現時に種類ごとへ差し替える。
         /// </summary>
         public static EnemyActor CreateEnemy(Transform parent)
@@ -125,38 +135,44 @@ namespace GravityZero
 
             var shell = MakeMeshObject("Shell", ProcMesh.Octahedron(1f),
                 MaterialFactory.Hull(new Color(0.3f, 0.32f, 0.4f)), root.transform);
-            var glow = MakeMeshObject("Glow", ProcMesh.Octahedron(1f),
-                MaterialFactory.Additive(new Color(1f, 0.3f, 0.45f), 1.4f), root.transform);
-            var halo = MakeMeshObject("Halo", ProcMesh.Sphere(1f, 1),
-                MaterialFactory.Additive(new Color(1f, 0.3f, 0.45f), 0.28f), root.transform);
 
             actor.Shell = shell.transform;
-            actor.Glow = glow.transform;
-            actor.Halo = halo.transform;
             actor.ShellFilter = shell.GetComponent<MeshFilter>();
-            actor.GlowFilter = glow.GetComponent<MeshFilter>();
             actor.ShellRenderer = shell.GetComponent<MeshRenderer>();
-            actor.GlowRenderer = glow.GetComponent<MeshRenderer>();
-            actor.HaloRenderer = halo.GetComponent<MeshRenderer>();
             return actor;
         }
 
-        /// <summary>ボス機。</summary>
-        public static BossActor CreateBoss(Transform parent)
+        /// <summary>
+        /// ボス機。coreMesh は Blender 製の装甲球(GameAssets 経由)。
+        /// 無い場合は正二十面体で代用するので、アセットが揃っていなくても動く。
+        /// </summary>
+        public static BossActor CreateBoss(Transform parent, Mesh coreMesh = null)
         {
             var root = new GameObject("Boss");
             if (parent != null) root.transform.SetParent(parent, false);
             var actor = root.AddComponent<BossActor>();
 
-            Material shell = MaterialFactory.Hull(new Color(0.18f, 0.1f, 0.14f));
-            Material neon = MaterialFactory.Emissive(new Color(1f, 0.27f, 0.33f), 4f);
+            var bossColor = new Color(1f, 0.27f, 0.33f);
+            Material neon = MaterialFactory.Emissive(bossColor, 4f);
 
-            var core = MakeMeshObject("Core", ProcMesh.Icosahedron(1f), shell, root.transform);
+            GameObject core;
+            if (coreMesh != null)
+            {
+                // 発光(目・継ぎ目・高温部)はメッシュのサブマテリアルが受け持つ。
+                // 以前あった CoreGlow(同じメッシュを一回り小さく重ねる層)は、
+                // 造形のある装甲球では全体が光ってしまうため廃止した
+                core = MakeMeshObject("Core", coreMesh,
+                    MaterialFactory.ShipMaterials(bossColor), root.transform);
+            }
+            else
+            {
+                core = MakeMeshObject("Core", ProcMesh.Icosahedron(1f),
+                    MaterialFactory.Hull(new Color(0.18f, 0.1f, 0.14f)), root.transform);
+                var inner = MakeMeshObject("CoreGlow", ProcMesh.Octahedron(1f), neon, core.transform);
+                inner.transform.localScale = Vector3.one * 0.75f;
+            }
             core.transform.localScale = Vector3.one * Tuning.BossSize;
             actor.Core = core.transform;
-
-            var inner = MakeMeshObject("CoreGlow", ProcMesh.Octahedron(1f), neon, core.transform);
-            inner.transform.localScale = Vector3.one * 0.75f;
 
             var ring = MakeMeshObject("Ring", ProcMesh.Torus(Tuning.BossSize * 1.5f, 4f, 32, 8), neon, root.transform);
             actor.Ring = ring.transform;
@@ -193,8 +209,10 @@ namespace GravityZero
                 var trailGo = new GameObject("Trail");
                 trailGo.transform.SetParent(root.transform, false);
                 var trail = trailGo.AddComponent<TrailRenderer>();
-                trail.time = 0.22f;
-                trail.startWidth = size * 1.4f;
+                // 敵弾は長めの尾を引かせて、飛んでくる線が見えるようにする
+                bool enemyShot = kind == ProjectileKind.EnemyShot;
+                trail.time = enemyShot ? 0.4f : 0.22f;
+                trail.startWidth = size * (enemyShot ? 1.7f : 1.4f);
                 trail.endWidth = 0f;
                 trail.material = mat;
                 trail.numCapVertices = 2;

@@ -41,58 +41,79 @@ namespace GravityZero
             Directory.CreateDirectory(_outputDir);
             var input = _game.Input;
 
-            // タイトル画面
+            // ---------- タイトル ----------
             yield return new WaitForSeconds(1.0f);
             yield return Shot("01_title");
 
-            // 通常プレイ開始:旋回しながら撃つ(アリーナ内を回り続ける)
+            // ---------- 通常プレイ(奥行型) ----------
             _game.StartGame(GameMode.Normal);
-            input.Override = new FlightInput { Throttle = 1f, Yaw = 0.35f, Fire = true };
+            input.Override = new FlightInput { Strafe = 0.6f, Fire = true };
             yield return new WaitForSeconds(2.5f);
-            yield return Shot("02_flight");
+            yield return Shot("02_depth");
 
-            // 大きく旋回して敵を追う
-            input.Override = new FlightInput { Throttle = 1f, Yaw = 0.9f, Fire = true };
+            input.Override = new FlightInput { Strafe = -0.8f, Lift = 0.5f, Fire = true };
+            yield return new WaitForSeconds(1.5f);
+            yield return Shot("03_depth_move");
+
+            // 編隊(壁)が正面から迫ってくるところ
+            _game.SpawnPattern(PatternLibrary.Find("WALL"));
+            input.Override = new FlightInput { Fire = true };
+            yield return new WaitForSeconds(2.3f);
+            yield return Shot("03b_formation");
+
+            // ブーストで編隊を抜き去る(ゲージが減り、取り逃がすと WAVE MISSED)
+            input.Override = new FlightInput { Boost = true, Fire = true };
+            yield return new WaitForSeconds(2.2f);
+            yield return Shot("03c_boost");
+
+            // ゼロシフト(奥行型では左右へ跳ぶ)
+            input.Override = new FlightInput { Strafe = 1f, Blink = true };
+            yield return new WaitForSeconds(0.06f);
+            input.Override = new FlightInput { Fire = true };
+            yield return new WaitForSeconds(0.1f);
+            yield return Shot("04_zeroshift");
+
+            // 一斉ロックオン(捕捉した敵に青い円のマーカーが付く)
+            input.Override = new FlightInput { Lock = true };
+            yield return new WaitForSeconds(2.4f);
+            yield return Shot("05_lockon");
+            input.Override = new FlightInput();
+            yield return new WaitForSeconds(0.35f);
+            yield return Shot("06_volley");
+
+            // サブ武器(ミサイル)
+            _game.Sub.Equip(SubWeaponType.Missile);
+            input.Override = new FlightInput { Sub = true, Fire = true };
+            yield return new WaitForSeconds(0.5f);
+            yield return Shot("07_missiles");
+
+            // ボス戦
+            _game.SpawnBoss();
+            input.Override = new FlightInput { Fire = true };
+            yield return new WaitForSeconds(2.6f);
+            yield return Shot("08_boss");
+
+            // リザルト
+            input.Override = new FlightInput();
+            _game.DamagePlayer(9999f);
+            yield return new WaitForSeconds(1.6f);
+            yield return Shot("09_result");
+
+            // ---------- フリーフライト(フィールド型) ----------
+            _game.ReturnToTitle();
+            _game.StartGame(GameMode.Free);
+            input.Override = new FlightInput { Throttle = 1f, Yaw = 0.5f, Fire = true };
             yield return new WaitForSeconds(2.0f);
-            yield return Shot("03_turn");
+            yield return Shot("10_freeflight");
 
-            // ゼロシフト(前方への長距離ワープ)
-            input.Override = new FlightInput { Throttle = 0.5f, Blink = true };
-            yield return new WaitForSeconds(0.08f);
-            input.Override = new FlightInput { Throttle = 0.5f };
-            yield return new WaitForSeconds(0.25f);
-            yield return Shot("03b_zeroshift");
-
-            // 宙返り(前進キーのダブルタップ)
+            // 宙返り(前進キーのダブルタップ。フィールド型でのみ使える)
             input.Override = new FlightInput { Throttle = 1f };
             yield return new WaitForSeconds(0.05f);
             input.Override = new FlightInput();
             yield return new WaitForSeconds(0.05f);
             input.Override = new FlightInput { Throttle = 1f };
             yield return new WaitForSeconds(0.45f);
-            yield return Shot("04_loop");
-
-            // 一斉ロックオン(捕捉した敵にマーカーが付く)
-            input.Override = new FlightInput { Throttle = 0.6f, Yaw = 0.3f, Lock = true };
-            yield return new WaitForSeconds(2.4f);
-            yield return Shot("05_lockon");
-            input.Override = new FlightInput { Throttle = 0.6f };
-            yield return new WaitForSeconds(0.35f);
-            yield return Shot("06_volley");
-
-            // サブ武器(ミサイル)
-            _game.Sub.Equip(SubWeaponType.Missile);
-            input.Override = new FlightInput { Throttle = 0.6f, Sub = true, Fire = true };
-            yield return new WaitForSeconds(0.5f);
-            yield return Shot("07_missiles");
-
-            // ボス戦(スクリーンショット用にボスの方を向く)
-            _game.SpawnBoss();
-            input.Override = new FlightInput { Throttle = 0.4f, Fire = true };
-            yield return new WaitForSeconds(2.2f);
-            LookAtBoss();
-            yield return new WaitForSeconds(0.4f);
-            yield return Shot("08_boss");
+            yield return Shot("11_loop");
 
             // バレルロール
             input.Override = new FlightInput { Strafe = 1f };
@@ -101,33 +122,18 @@ namespace GravityZero
             yield return new WaitForSeconds(0.05f);
             input.Override = new FlightInput { Strafe = 1f };
             yield return new WaitForSeconds(0.25f);
-            yield return Shot("09_barrelroll");
+            yield return Shot("12_barrelroll");
 
-            // ヘルプ(ポーズ)画面
+            // ヘルプ(一時停止)
             input.Override = new FlightInput();
             _game.ToggleHelp();
             yield return new WaitForSeconds(0.4f);
-            yield return Shot("10_help");
+            yield return Shot("13_help");
             _game.ToggleHelp();
-
-            // リザルト
-            _game.DamagePlayer(9999f);
-            yield return new WaitForSeconds(1.6f);
-            yield return Shot("11_result");
 
             Debug.Log($"[GravityZero] キャプチャ完了: {_shot} 枚 -> {_outputDir}");
             yield return new WaitForSeconds(0.3f);
             Application.Quit();
-        }
-
-        /// <summary>撮影のためにボスの方向へ機首を向ける。</summary>
-        private void LookAtBoss()
-        {
-            var boss = _game.Boss;
-            if (boss == null || !boss.Active) return;
-            Vector3 dir = boss.transform.position - _game.Flight.Position;
-            if (dir.sqrMagnitude < 1f) return;
-            _game.Flight.Rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
         }
 
         private IEnumerator Shot(string name)

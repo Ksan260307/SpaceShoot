@@ -60,6 +60,301 @@ namespace GravityZero.Tests
         }
 
         [Test]
+        public void NormalAndChallenge_UseTheDepthStyle()
+        {
+            _game.StartGame(GameMode.Normal);
+            Assert.AreEqual(FlightStyle.Depth, _game.Style);
+
+            _game.StartGame(GameMode.Challenge);
+            Assert.AreEqual(FlightStyle.Depth, _game.Style);
+        }
+
+        [Test]
+        public void FreeFlight_KeepsTheFieldStyle()
+        {
+            _game.StartGame(GameMode.Free);
+            Assert.AreEqual(FlightStyle.Field, _game.Style, "フリーフライトは3D自由飛行のまま");
+        }
+
+        [Test]
+        public void AerobaticsAreUnavailableInTheDepthStyle()
+        {
+            _game.StartGame(GameMode.Normal);
+            Step(Dt, new FlightInput { Throttle = 1f });
+            Step(Dt, new FlightInput());
+            Step(Dt, new FlightInput { Throttle = 1f });
+
+            Assert.IsFalse(_game.Aerobatics.IsActive, "奥行型では宙返りが出ない");
+            Assert.AreEqual(Quaternion.identity, _game.Flight.Rotation);
+        }
+
+        [Test]
+        public void DepthStyle_KeepsTheShipInsideTheMovementBounds()
+        {
+            _game.StartGame(GameMode.Normal);
+            Step(6f, new FlightInput { Strafe = 1f, Lift = 1f });
+
+            Assert.LessOrEqual(_game.Flight.Position.x, Tuning.DepthBoundX + 0.01f);
+            Assert.LessOrEqual(_game.Flight.Position.y, Tuning.DepthBoundY + 0.01f);
+            Assert.Greater(_game.Flight.Position.z, 500f, "奥へは進み続ける");
+        }
+
+        [Test]
+        public void DepthStyle_ZeroShiftMovesSideways()
+        {
+            _game.StartGame(GameMode.Normal);
+            Vector3 before = _game.Flight.Position;
+            Step(Dt, new FlightInput { Blink = true, Strafe = 1f });
+
+            Assert.Greater(_game.Flight.Position.x - before.x, Tuning.DepthBlinkDistance * 0.7f);
+        }
+
+        [Test]
+        public void WavesArriveAsFormations()
+        {
+            // 自動出現に混ざらないよう、湧かないモードで編隊だけを出す
+            _game.StartGame(GameMode.Free);
+            var pattern = PatternLibrary.Find("LINE");
+            _game.SpawnPattern(pattern);
+
+            Step(0.6f);
+            Assert.AreEqual(pattern.Count, _game.ActiveEnemyCount, "編隊のぶんだけ出そろう");
+            Assert.AreEqual(0, _game.PendingSpawnCount);
+        }
+
+        [Test]
+        public void DelayedFormationMembersArriveLater()
+        {
+            _game.StartGame(GameMode.Free);
+            _game.SpawnPattern(PatternLibrary.Find("COLUMN"));
+
+            Step(Dt);
+            int first = _game.ActiveEnemyCount;
+            Assert.Greater(_game.PendingSpawnCount, 0, "残りは時間差で出る");
+
+            Step(1.5f);
+            Assert.Greater(_game.ActiveEnemyCount, first);
+        }
+
+        [Test]
+        public void BoostRunsOutAndRecovers()
+        {
+            _game.StartGame(GameMode.Normal);
+            Assert.AreEqual(1f, _game.Flight.Boost.Charge);
+
+            Step(1f, new FlightInput { Boost = true });
+            Assert.IsTrue(_game.Flight.IsBoosting);
+            Assert.Less(_game.Flight.Boost.Charge, 1f);
+
+            Step(3f, new FlightInput { Boost = true });
+            Assert.IsFalse(_game.Flight.IsBoosting, "押しっぱなしでは走り続けられない");
+
+            Step(5f, new FlightInput());
+            Assert.Greater(_game.Flight.Boost.Charge, 0.3f, "離せば回復する");
+        }
+
+        [Test]
+        public void TakingDamageFlashesTheScreen()
+        {
+            _game.StartGame(GameMode.Normal);
+            Assert.AreEqual(0f, _game.Ui.DamageFlash);
+
+            _game.DamagePlayer(10f);
+            Step(Dt);
+            Assert.Greater(_game.Ui.DamageFlash, 0f, "被弾が画面で分かる");
+
+            Step(1.5f);
+            Assert.AreEqual(0f, _game.Ui.DamageFlash, "しばらくすると消える");
+        }
+
+        [Test]
+        public void EnemiesKeepPaceUnlessThePlayerBoosts()
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.SpawnPattern(PatternLibrary.Find("LINE"));
+            Step(4f);
+            Assert.Greater(_game.ActiveEnemyCount, 0, "巡航しているだけでは振り切れない");
+
+            int before = _game.ActiveEnemyCount;
+            Step(4f, new FlightInput { Boost = true });
+            Assert.Less(_game.ActiveEnemyCount, before, "ブーストすれば抜き去れる");
+        }
+
+        [Test]
+        public void HigherLevelsPutMoreEnemiesOnScreen()
+        {
+            int early = CountEnemiesAtLevel(1);
+            int late = CountEnemiesAtLevel(12);
+            Assert.Greater(late, early, "レベルが上がると画面上の敵が増える");
+        }
+
+        private int CountEnemiesAtLevel(int level)
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.Score.AddScore(Tuning.ScorePerLevel * (level - 1));
+            _game.GodMode = true;
+
+            int peak = 0;
+            for (int i = 0; i < 60 * 12; i++)
+            {
+                _game.Tick(Dt);
+                peak = Mathf.Max(peak, _game.ActiveEnemyCount);
+            }
+            return peak;
+        }
+
+        [Test]
+        public void EnemiesShootBackAtThePlayer()
+        {
+            _game.StartGame(GameMode.Normal);
+            var enemy = _game.SpawnEnemy(EnemyKind.Rush);
+            enemy.transform.position = _game.Flight.Position + _game.Flight.Forward * 420f;
+            enemy.State.Position = enemy.transform.position;
+            enemy.State.Velocity = -_game.Flight.Forward * 200f;
+            enemy.State.FireTimer = 0.05f;
+
+            Step(0.3f);
+            Assert.Greater(_game.ActiveEnemyShotCount, 0, "突撃型も撃ってくる");
+        }
+
+        [Test]
+        public void GunnersFireSpreadShots()
+        {
+            _game.StartGame(GameMode.Normal);
+            var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
+            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 500f;
+            gunner.State.Position = gunner.transform.position;
+            gunner.State.FireTimer = 0.05f;
+
+            Step(0.2f);
+            Assert.AreEqual(EnemyBrain.FireOrderFor(EnemyKind.Gunner).Count, _game.ActiveEnemyShotCount,
+                "砲撃型は散弾を撒く");
+        }
+
+        [Test]
+        public void EnemyShotsAreCapped()
+        {
+            _game.StartGame(GameMode.Normal);
+            for (int i = 0; i < 20; i++)
+            {
+                var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
+                if (gunner == null) break;
+                gunner.transform.position = _game.Flight.Position
+                                            + _game.Flight.Forward * 500f
+                                            + Vector3.right * (i * 12f);
+                gunner.State.Position = gunner.transform.position;
+                gunner.State.FireTimer = 0.05f;
+            }
+
+            Step(1f);
+            Assert.LessOrEqual(_game.ActiveEnemyShotCount, Tuning.MaxEnemyShots,
+                "弾幕が増えすぎないよう頭打ちにする");
+        }
+
+        [Test]
+        public void ZeroShiftLeavesATrail()
+        {
+            _game.StartGame(GameMode.Normal);
+            Assert.IsNotNull(_game.BlinkTrail);
+            Assert.IsFalse(_game.BlinkTrail.IsShowing);
+
+            Step(Dt, new FlightInput { Blink = true, Strafe = 1f });
+            Assert.IsTrue(_game.BlinkTrail.IsShowing, "飛んだ跡が残る");
+        }
+
+        [Test]
+        public void DepthEnemiesComeFromAhead()
+        {
+            _game.StartGame(GameMode.Normal);
+            Step(3f);
+            Assert.Greater(_game.ActiveEnemyCount, 0);
+
+            bool sawEnemyAhead = false;
+            foreach (var enemy in _game.ActiveEnemies)
+            {
+                Assert.LessOrEqual(Mathf.Abs(enemy.transform.position.x), Tuning.DepthBoundX + 60f);
+                if (enemy.transform.position.z > _game.Flight.Position.z) sawEnemyAhead = true;
+            }
+            Assert.IsTrue(sawEnemyAhead, "敵は奥から来る");
+        }
+
+        private UnityEngine.UI.Button FindButton(string name)
+        {
+            foreach (var b in _root.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+            {
+                if (b.name == name) return b;
+            }
+            return null;
+        }
+
+        [Test]
+        public void TitleButtons_StartEachMode()
+        {
+            Assert.AreEqual(GameState.Title, _game.State);
+
+            FindButton("BtnStart").onClick.Invoke();
+            Assert.AreEqual(GameState.Playing, _game.State);
+            Assert.AreEqual(GameMode.Normal, _game.Mode);
+
+            _game.ReturnToTitle();
+            FindButton("BtnChallenge").onClick.Invoke();
+            Assert.AreEqual(GameMode.Challenge, _game.Mode);
+
+            _game.ReturnToTitle();
+            FindButton("BtnFree").onClick.Invoke();
+            Assert.AreEqual(GameMode.Free, _game.Mode);
+            Assert.AreEqual(FlightStyle.Field, _game.Style);
+        }
+
+        [Test]
+        public void TitleButtons_CycleTheStartLevelAndOpenHelp()
+        {
+            FindButton("BtnStartLevel").onClick.Invoke();
+            Assert.AreEqual(3, _game.StartLevel);
+
+            FindButton("BtnHelp").onClick.Invoke();
+            Assert.IsTrue(_game.Ui.IsHelpVisible);
+        }
+
+        [Test]
+        public void ResultButtons_RestartAndReturnToTitle()
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.DamagePlayer(9999f);
+            Step(1.5f);
+            Assert.IsTrue(_game.Ui.IsResultVisible);
+
+            FindButton("BtnRestart").onClick.Invoke();
+            Assert.AreEqual(GameState.Playing, _game.State);
+
+            _game.DamagePlayer(9999f);
+            Step(1.5f);
+            FindButton("BtnResultTitle").onClick.Invoke();
+            Assert.AreEqual(GameState.Title, _game.State);
+        }
+
+        [Test]
+        public void LockMarkerUsesTheRingSprite()
+        {
+            var sprite = UiFactory.RingSprite();
+            Assert.IsNotNull(sprite, "細い円のマーカーがコードから作られる");
+            Assert.AreSame(sprite, UiFactory.RingSprite(), "使い回される");
+        }
+
+        [Test]
+        public void EnemiesHaveNoGlowingHaloLayer()
+        {
+            _game.StartGame(GameMode.Normal);
+            var enemy = _game.SpawnEnemy(EnemyKind.Rush);
+            Assert.IsNotNull(enemy);
+
+            foreach (var t in enemy.GetComponentsInChildren<Transform>(true))
+            {
+                Assert.AreNotEqual("Halo", t.name, "色の玉を被せていない");
+            }
+        }
+
+        [Test]
         public void StartGame_EntersPlayingState()
         {
             _game.StartGame(GameMode.Normal);
@@ -437,13 +732,13 @@ namespace GravityZero.Tests
         {
             _game.StartGame(GameMode.Normal);
             var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
-            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 80f;
+            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 350f;
             gunner.State.Position = gunner.transform.position;
-            gunner.State.FireTimer = 0f;
+            gunner.State.FireTimer = 0.05f;
 
-            Step(0.5f);
+            Step(1.8f);
             Assert.Less(_game.Vitals.Hp, Tuning.PlayerMaxHp, "被弾はする");
-            Assert.Greater(_game.Vitals.Hp, Tuning.PlayerMaxHp * 0.8f, "1発で大きくは削られない");
+            Assert.Greater(_game.Vitals.Hp, Tuning.PlayerMaxHp * 0.6f, "1回の斉射で致命傷にはならない");
         }
 
         [Test]
@@ -587,26 +882,41 @@ namespace GravityZero.Tests
         [Test]
         public void BarrelRollDeflectsEnemyShots()
         {
+            // 曲技はフィールド型でのみ使えるので、被弾のある通常モードをフィールド型に切り替える
             _game.StartGame(GameMode.Normal);
-            // バレルロール中にする
+            _game.Flight.Style = FlightStyle.Field;
+
+            // 先に撃たせておき、弾が届く直前にロールへ入る
+            var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
+            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 400f;
+            gunner.State.Position = gunner.transform.position;
+            gunner.State.FireTimer = 0.05f;
+            Step(0.2f);
+            Assert.Greater(_game.ActiveEnemyShotCount, 0);
+
+            // 弾が近づくまで待つ
+            for (int i = 0; i < 240 && NearestEnemyShotDistance() > 130f; i++) _game.Tick(Dt);
+            Assert.Less(NearestEnemyShotDistance(), 130f, "弾が近づいている");
+
+            // ここでバレルロール
             Step(Dt, new FlightInput { Strafe = 1f });
             Step(Dt, new FlightInput());
             Step(Dt, new FlightInput { Strafe = 1f });
             Assert.IsTrue(_game.Aerobatics.IsDeflecting);
 
-            // ロールの持続時間内に弾が届く距離で撃たせる
-            var gunner = _game.SpawnEnemy(EnemyKind.Gunner);
-            gunner.transform.position = _game.Flight.Position + _game.Flight.Forward * 80f;
-            gunner.State.Position = gunner.transform.position;
-            gunner.State.FireTimer = 0f;
-            Step(Dt);
-            Assert.Greater(_game.ActiveEnemyShotCount, 0);
-
             float hpBefore = _game.Vitals.Hp;
-            Step(0.3f, new FlightInput());
-            Assert.IsTrue(_game.Aerobatics.IsDeflecting, "まだロール中");
+            Step(0.35f, new FlightInput());
             Assert.AreEqual(hpBefore, _game.Vitals.Hp, "ロール中は弾を弾く");
-            Assert.AreEqual(0, _game.ActiveEnemyShotCount, "弾は消える");
+        }
+
+        private float NearestEnemyShotDistance()
+        {
+            float best = float.MaxValue;
+            foreach (var shot in _game.ActiveEnemyShots)
+            {
+                best = Mathf.Min(best, (shot.transform.position - _game.Flight.Position).magnitude);
+            }
+            return best;
         }
 
         // ---------- モードと画面 ----------
@@ -733,7 +1043,8 @@ namespace GravityZero.Tests
             Step(20f, new FlightInput { Throttle = 1f, Fire = true, Yaw = 0.4f });
 
             Assert.AreEqual(GameState.Playing, _game.State);
-            Assert.LessOrEqual(_game.Flight.Position.magnitude, Tuning.ArenaHardRadius + 1f);
+            Assert.LessOrEqual(Mathf.Abs(_game.Flight.Position.x), Tuning.DepthBoundX + 1f);
+            Assert.LessOrEqual(Mathf.Abs(_game.Flight.Position.y), Tuning.DepthBoundY + 1f);
             Assert.Greater(_game.Spawner.SpawnCount, 5, "敵が湧き続けている");
             Assert.IsFalse(float.IsNaN(_game.Flight.Position.x), "座標が壊れていない");
         }

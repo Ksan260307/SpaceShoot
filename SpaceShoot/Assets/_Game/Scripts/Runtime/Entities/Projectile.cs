@@ -36,6 +36,9 @@ namespace GravityZero
         public ILockTarget Target;
 
         private TrailRenderer _trail;
+        private Transform _model;
+        private Vector3 _modelScale = Vector3.one;
+        private float _age;
         /// <summary>これまでで目標に最も近づいた距離。通り過ぎ判定に使う。</summary>
         private float _closest = float.MaxValue;
 
@@ -50,6 +53,8 @@ namespace GravityZero
         private void Awake()
         {
             _trail = GetComponentInChildren<TrailRenderer>();
+            _model = transform.Find("Model");
+            if (_model != null) _modelScale = _model.localScale;
         }
 
         public void Launch(Vector3 position, Vector3 velocity, float damage, float life)
@@ -64,6 +69,7 @@ namespace GravityZero
 
         public override void OnSpawned()
         {
+            _age = 0f;
             HomingDelay = 0f;
             Target = null;
             Retarget = false;
@@ -101,6 +107,14 @@ namespace GravityZero
 
             transform.position += Velocity * dt;
             if (Velocity.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(Velocity.normalized);
+
+            // 敵弾は見落とすと理不尽なので、脈打たせて目に付くようにする
+            _age += dt;
+            if (Kind == ProjectileKind.EnemyShot && _model != null)
+            {
+                float pulse = 1f + Mathf.Sin(_age * 22f) * 0.22f;
+                _model.localScale = new Vector3(_modelScale.x * pulse, _modelScale.y * pulse, _modelScale.z);
+            }
 
             Life -= dt;
             return Life > 0f;

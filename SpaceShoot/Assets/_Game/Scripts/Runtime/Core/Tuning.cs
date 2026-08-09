@@ -35,9 +35,40 @@ namespace GravityZero
         /// <summary>横・上下スライド(ストレイフ)の推力倍率。</summary>
         public const float StrafeForceMult = 0.85f;
 
-        // ---------- ブースト(元作より) ----------
+        // ---------- ブースト ----------
         public const float BoostForceMult = 3.6f;
         public const float BoostDragMult = 0.55f;
+
+        // ブーストは無制限だと「押しっぱなしで編隊を素通り」が最適解になってしまうため、
+        // ゲージ制にして「回避に一瞬使う / ウェーブを意図的に飛ばす」の選択にする。
+        /// <summary>ブースト中に毎秒減るゲージ量(1.0=満タン)。</summary>
+        public const float BoostDrainPerSecond = 0.4f;
+        /// <summary>回復が始まってから毎秒戻る量。</summary>
+        public const float BoostRechargePerSecond = 0.18f;
+        /// <summary>ブーストをやめてから回復が始まるまでの時間。</summary>
+        public const float BoostRechargeDelay = 1f;
+        /// <summary>空になったあと、再びブーストできるようになるゲージ量。</summary>
+        public const float BoostReengageCharge = 0.25f;
+
+        // ---------- 奥行型(通常プレイ・チャレンジ) ----------
+        /// <summary>左右の移動限界。</summary>
+        public const float DepthBoundX = 200f;
+        /// <summary>上下の移動限界。</summary>
+        public const float DepthBoundY = 120f;
+        /// <summary>移動限界での跳ね返り(弱め。壁に当たっても大きく弾かれない)。</summary>
+        public const float DepthWallBounce = -0.25f;
+        /// <summary>奥へ進む速度。</summary>
+        public const float DepthCruiseSpeed = 280f;
+        /// <summary>
+        /// ブースト中に奥へ進む速度。
+        /// 巡航の2.5倍だと一瞬で編隊を抜き去ってしまうので、1.85倍に留めている。
+        /// 短く吹かせば「位置取り」、長く吹かせば「ウェーブ回避」になる。
+        /// </summary>
+        public const float DepthBoostSpeed = 520f;
+        /// <summary>前進速度が切り替わる速さ。</summary>
+        public const float DepthSpeedGain = 3.5f;
+        /// <summary>ゼロシフト(奥行型)の横移動距離。</summary>
+        public const float DepthBlinkDistance = 120f;
 
         // ---------- ゼロシフト(前方への長距離瞬間移動) ----------
         // 短距離だと回避にしか使えず存在感が薄いので、前方へ大きく飛ぶ「詰め」の技にしている。
@@ -110,7 +141,7 @@ namespace GravityZero
 
         // ---------- 難易度スケーリングの上限 ----------
         public const int EnemyHpLevelCap = 4;
-        public const float SpawnRateLevelCap = 2.0f;
+        public const float SpawnRateLevelCap = 3.2f;
         public const int BossHpLevelCap = 16;
 
         // ---------- ゲームルール ----------
@@ -142,15 +173,60 @@ namespace GravityZero
         public const float WellShotEatRadius = 150f;
 
         // ---------- 敵 ----------
-        /// <summary>出現位置の基準距離。</summary>
-        public const float SpawnDistance = 950f;
-        public const float SpawnDistanceJitter = 220f;
+        /// <summary>出現位置の基準距離。遠くの点でいる時間が長くならないよう近めに取る。</summary>
+        public const float SpawnDistance = 680f;
+        public const float SpawnDistanceJitter = 180f;
         /// <summary>この距離まで離れた敵は消滅する。</summary>
         public const float DespawnDistance = 2000f;
         /// <summary>正面(視界内)に湧く確率。残りは全方位から。</summary>
         public const float SpawnFrontBias = 0.7f;
         /// <summary>正面バイアス時の円錐半角(度)。</summary>
         public const float SpawnFrontConeDeg = 55f;
+        // ---------- 敵の行動フェーズ(進入 → 滞空 → 離脱) ----------
+        // 突っ込んで流れていくだけだと戦いにならないので、自機の前方に張り付いて
+        // 撃ち合う「滞空」フェーズを挟む。滞空中は自機の前進ぶんを足して並走する。
+        /// <summary>進入フェーズの速度倍率。もたつかず定位置に付く。</summary>
+        public const float EnemyApproachSpeedMult = 1.5f;
+        /// <summary>定位置へ寄せる強さ(バネ定数)。</summary>
+        public const float EnemyStationGain = 2.2f;
+        /// <summary>加速度の下限。レベルによる誘導の強さに上乗せする。</summary>
+        public const float EnemyAccelBase = 220f;
+        /// <summary>離脱時の速度。</summary>
+        public const float EnemyBreakSpeed = 420f;
+        /// <summary>
+        /// 敵の速度上限。ブースト中の自機(520)より遅くしておき、
+        /// 振り切ったのにゴムひものように追いすがる不快さを避ける。
+        /// </summary>
+        public const float EnemyMaxSpeed = 460f;
+        /// <summary>自機に追い越されてから消えるまでの猶予。減速して戻れば撃ち合いを再開できる。</summary>
+        public const float EnemyBehindGrace = 0.8f;
+        /// <summary>進入に時間がかかりすぎた場合の打ち切り。</summary>
+        public const float EnemyApproachTimeout = 9f;
+
+        /// <summary>滞空する距離(自機の前方)。</summary>
+        public const float EngageDistanceRush = 300f;
+        public const float EngageDistanceWeave = 430f;
+        public const float EngageDistanceGunner = 560f;
+        /// <summary>滞空し続ける時間。突撃型は短く、砲撃型は長く居座る。</summary>
+        public const float EngageDurationRush = 2.4f;
+        public const float EngageDurationWeave = 5f;
+        public const float EngageDurationGunner = 6.5f;
+        /// <summary>滞空距離のばらつき(編隊ごと)。</summary>
+        public const float EngageDistanceJitter = 70f;
+        // 蛇行型・砲撃型は倒すまで居座るので、同時に出す数で画面の濃さを決める
+        /// <summary>レベル1で同時に出す雑魚敵の数。</summary>
+        public const int MaxLiveEnemiesBase = 10;
+        /// <summary>レベルごとに増える同時出現数。</summary>
+        public const int MaxLiveEnemiesPerLevel = 2;
+        /// <summary>同時出現数の上限。</summary>
+        public const int MaxLiveEnemiesCap = 30;
+        /// <summary>この機数以上を「大編隊」とみなす。</summary>
+        public const int LargeFormationSize = 5;
+        /// <summary>レベルごとに大編隊が出やすくなる割合。</summary>
+        public const float LargeFormationBonusPerLevel = 0.14f;
+        /// <summary>大編隊が出やすくなる上限。</summary>
+        public const float LargeFormationBonusCap = 1.6f;
+
         public const float EnemySteerBase = 28f;
         public const float EnemySteerPerLevel = 5f;
         public const float EnemySteerMax = 80f;
@@ -162,7 +238,21 @@ namespace GravityZero
         public const float GunnerKeepDistance = 520f;
         public const float GunnerShotSpeed = 260f;
         /// <summary>砲撃型の発射間隔。弾幕になりすぎないよう長めに取っている。</summary>
-        public const float GunnerFireInterval = 3.2f;
+        public const float GunnerFireInterval = 3.4f;
+        /// <summary>突撃型の発射間隔。撃ちながら突っ込んでくる。</summary>
+        public const float RushFireInterval = 2.8f;
+        /// <summary>蛇行型の発射間隔。2発の散弾を撒く。</summary>
+        public const float WeaveFireInterval = 3.4f;
+        /// <summary>出現してから初弾までの最短時間。湧いた瞬間に撃たれないようにする。</summary>
+        public const float EnemyFirstShotDelay = 1.4f;
+        /// <summary>この距離より近いと撃たない(至近距離での不意打ちを防ぐ)。</summary>
+        public const float EnemyFireMinDistance = 160f;
+        /// <summary>条件が合わないときに再挑戦するまでの時間。</summary>
+        public const float EnemyFireRetry = 0.6f;
+        /// <summary>画面上に出せる敵弾の上限。これを超える発射は見送る。</summary>
+        public const int MaxEnemyShots = 26;
+        /// <summary>散弾の広がり(度)。</summary>
+        public const float EnemySpreadDeg = 8f;
         /// <summary>砲撃型が出現する確率(レベル2以降)。</summary>
         public const float GunnerSpawnChance = 0.12f;
         public const float WeaveAmplitude = 130f;

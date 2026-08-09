@@ -31,6 +31,27 @@ namespace GravityZero
         public static float SpawnInterval(int level, bool bossActive, IRandomSource rng)
             => (rng.Value01() * 0.5f + 0.25f) / SpawnRateScale(level) * (bossActive ? 2.5f : 1f);
 
+        /// <summary>
+        /// 同時に画面上へ出す雑魚敵の上限。レベルが上がるほど増える。
+        /// 敵は倒すまで居座るので、この数が「画面の濃さ」を決める。
+        /// </summary>
+        public static int MaxLiveEnemies(int level)
+            => Mathf.Min(Tuning.MaxLiveEnemiesCap,
+                Tuning.MaxLiveEnemiesBase + (level - 1) * Tuning.MaxLiveEnemiesPerLevel);
+
+        /// <summary>
+        /// 編隊の重み。レベルが上がるほど大きな編隊が出やすくなる。
+        /// </summary>
+        public static float PatternWeight(EnemyPattern pattern, int level)
+        {
+            if (pattern == null) return 0f;
+            if (pattern.Count < Tuning.LargeFormationSize) return pattern.Weight;
+
+            float bonus = 1f + Mathf.Min(Tuning.LargeFormationBonusCap,
+                (level - 1) * Tuning.LargeFormationBonusPerLevel);
+            return pattern.Weight * bonus;
+        }
+
         /// <summary>敵の誘導の強さ。</summary>
         public static float EnemySteer(int level)
             => Mathf.Min(Tuning.EnemySteerMax, Tuning.EnemySteerBase + (level - 1) * Tuning.EnemySteerPerLevel);

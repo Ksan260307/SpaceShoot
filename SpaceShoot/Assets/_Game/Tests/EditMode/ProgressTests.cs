@@ -244,6 +244,29 @@ namespace GravityZero.Tests
         }
 
         [Test]
+        public void MaxLiveEnemies_GrowsWithLevelAndCaps()
+        {
+            Assert.AreEqual(Tuning.MaxLiveEnemiesBase, DifficultyCurve.MaxLiveEnemies(1));
+            Assert.Greater(DifficultyCurve.MaxLiveEnemies(6), DifficultyCurve.MaxLiveEnemies(1),
+                "レベルが上がると画面上の敵が増える");
+            Assert.AreEqual(Tuning.MaxLiveEnemiesCap, DifficultyCurve.MaxLiveEnemies(200));
+        }
+
+        [Test]
+        public void LargeFormations_BecomeMoreLikelyWithLevel()
+        {
+            var small = PatternLibrary.Find("SINGLE");
+            var large = PatternLibrary.Find("WALL");
+
+            Assert.AreEqual(small.Weight, DifficultyCurve.PatternWeight(small, 20),
+                "小さい編隊の重みは変わらない");
+            Assert.Greater(DifficultyCurve.PatternWeight(large, 10),
+                DifficultyCurve.PatternWeight(large, 1), "大編隊は高レベルほど出やすい");
+            Assert.AreEqual(large.Weight * (1f + Tuning.LargeFormationBonusCap),
+                DifficultyCurve.PatternWeight(large, 500), "上限がある");
+        }
+
+        [Test]
         public void EnemySteer_RisesAndCaps()
         {
             Assert.AreEqual(Tuning.EnemySteerBase, DifficultyCurve.EnemySteer(1));

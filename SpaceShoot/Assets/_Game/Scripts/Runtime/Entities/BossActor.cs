@@ -58,10 +58,11 @@ namespace GravityZero
         }
 
         /// <summary>行動を1フレーム進める。</summary>
-        public BossAction Step(float dt, Vector3 playerPosition, int level)
+        public BossAction Step(float dt, Vector3 playerPosition, int level,
+            FlightStyle style = FlightStyle.Field)
         {
             Vector3 pos = transform.position;
-            var action = _brain.Step(dt, ref pos, playerPosition, level);
+            var action = _brain.Step(dt, ref pos, playerPosition, level, style);
             transform.position = pos;
             transform.rotation = Quaternion.Slerp(transform.rotation,
                 Quaternion.LookRotation((playerPosition - pos).normalized, Vector3.up),

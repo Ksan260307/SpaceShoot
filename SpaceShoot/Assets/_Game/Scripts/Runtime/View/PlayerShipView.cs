@@ -38,8 +38,9 @@ namespace GravityZero
             _time += dt;
 
             transform.position = model.Position;
-            // 見た目のバンクは実際の姿勢に足し込まず、モデル空間の回転として重ねる
-            transform.rotation = model.Rotation * Quaternion.Euler(0f, 0f, model.VisualBankDeg);
+            // 見た目の傾きは実際の姿勢に足し込まず、モデル空間の回転として重ねる
+            transform.rotation = model.Rotation *
+                                 Quaternion.Euler(model.VisualPitchDeg, 0f, model.VisualBankDeg);
 
             // 被弾直後は点滅させて無敵時間を可視化する(撃墜後は消えたまま)
             bool visible = !Hidden &&

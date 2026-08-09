@@ -15,6 +15,9 @@ namespace GravityZero
     /// </summary>
     public sealed class FlightModel
     {
+        /// <summary>飛び方の型。奥行型では機首が固定され、曲技飛行も使えない。</summary>
+        public FlightStyle Style = FlightStyle.Field;
+
         public Vector3 Position;
         public Vector3 Velocity;
         public Quaternion Rotation = Quaternion.identity;
@@ -24,8 +27,12 @@ namespace GravityZero
 
         /// <summary>見た目だけのバンク角(旋回に合わせて機体を傾ける)。</summary>
         public float VisualBankDeg;
+        /// <summary>見た目だけの機首上げ下げ(奥行型で上下移動に合わせて傾ける)。</summary>
+        public float VisualPitchDeg;
 
         public bool IsBoosting;
+        /// <summary>ブーストの残量。押しっぱなしで走り抜けられないようにする。</summary>
+        public readonly BoostGauge Boost = new BoostGauge();
         public float BlinkCooldown;
         public float BlinkInvincible;
         /// <summary>一斉発射後などの硬直。</summary>
@@ -58,7 +65,9 @@ namespace GravityZero
             Velocity = Vector3.zero;
             AngularVelocity = Vector3.zero;
             VisualBankDeg = 0f;
+            VisualPitchDeg = 0f;
             IsBoosting = false;
+            Boost.Reset();
             BlinkCooldown = 0f;
             BlinkInvincible = 0f;
             FreezeTimer = 0f;
@@ -93,7 +102,13 @@ namespace GravityZero
             if (BlinkInvincible > 0f) BlinkInvincible -= dt;
             if (HitInvincible > 0f) HitInvincible -= dt;
 
-            IsBoosting = input.Boost && FreezeTimer <= 0f;
+            IsBoosting = Boost.Step(dt, input.Boost && FreezeTimer <= 0f);
+
+            if (Style == FlightStyle.Depth)
+            {
+                StepDepth(dt, input, mode);
+                return;
+            }
 
             // ---------- ゼロシフト(前方への長距離瞬間移動) ----------
             // 方向入力は不要。機首の向きへ一気に詰める「接近」の技として使う。
@@ -136,6 +151,8 @@ namespace GravityZero
             // ---------- 見た目のバンク(旋回方向へ傾ける。+Zが左回りなので符号は反転) ----------
             float targetBank = -input.Yaw * 32f - input.Strafe * 6f;
             VisualBankDeg = Mathf.Lerp(VisualBankDeg, targetBank, Mathf.Clamp01(dt * 8f));
+            // フィールド型では機体が実際にピッチするので、見た目の傾きは使わない
+            VisualPitchDeg = Mathf.Lerp(VisualPitchDeg, 0f, Mathf.Clamp01(dt * 8f));
 
             // ---------- 推力と慣性 ----------
             float force = mode.Force * (IsBoosting ? Tuning.BoostForceMult : 1f) * Mathf.Max(0.01f, maneuver.ThrustMult);
@@ -192,6 +209,79 @@ namespace GravityZero
                 float radial = Vector3.Dot(Velocity, n);
                 if (radial > 0f) Velocity -= n * (radial * 1.25f); // 弱めに跳ね返す
             }
+        }
+
+        /// <summary>
+        /// 奥行型の1フレーム。機首は常に +Z を向いたままで、上下左右の移動と
+        /// 自動的な前進だけを行う(元作 gravity-zero-app と同じ操作感)。
+        ///
+        /// 入力は「上下」「左右」に畳んで受け取る。キーボード・マウス・パッドの
+        /// どの軸で入力しても素直に動くようにするため。
+        /// </summary>
+        private void StepDepth(float dt, FlightInput input, FlightModeDef mode)
+        {
+            Rotation = Quaternion.identity;
+            AngularVelocity = Vector3.zero;
+            OutOfBounds = false;
+
+            float horizontal = Mathf.Clamp(input.Strafe + input.Yaw + input.Roll, -1f, 1f);
+            float vertical = Mathf.Clamp(input.Lift + input.Pitch + input.Throttle, -1f, 1f);
+
+            // ---------- ゼロシフト(横方向のみ) ----------
+            if (input.Blink && BlinkCooldown <= 0f && Mathf.Abs(horizontal) > 0.01f)
+            {
+                float dir = Mathf.Sign(horizontal);
+                BlinkFrom = Position;
+                Position.x += dir * Tuning.DepthBlinkDistance;
+                Velocity.x = dir * Tuning.BlinkExitSpeed;
+                BlinkCooldown = Tuning.BlinkCooldown;
+                BlinkInvincible = Tuning.BlinkInvincible;
+                BlinkedThisStep = true;
+            }
+
+            // ---------- 慣性(推力と速度依存の抵抗) ----------
+            float force = mode.Force * (IsBoosting ? Tuning.BoostForceMult : 1f);
+            float drag = mode.Drag * (IsBoosting ? Tuning.BoostDragMult : 1f);
+
+            float accelX = horizontal * force / mode.Mass;
+            float accelY = vertical * force / mode.Mass;
+
+            Velocity.x += (accelX - Velocity.x * (drag * 10f)) * dt;
+            Velocity.y += (accelY - Velocity.y * (drag * 10f)) * dt;
+
+            // 奥へは一定速度で進み続ける(ブーストで加速)
+            float targetForward = IsBoosting ? Tuning.DepthBoostSpeed : Tuning.DepthCruiseSpeed;
+            Velocity.z = Mathf.Lerp(Velocity.z, targetForward, Mathf.Clamp01(dt * Tuning.DepthSpeedGain));
+
+            Position += Velocity * dt;
+
+            // ---------- 移動限界(弱く跳ね返す) ----------
+            if (Position.x < -Tuning.DepthBoundX)
+            {
+                Position.x = -Tuning.DepthBoundX;
+                Velocity.x *= Tuning.DepthWallBounce;
+            }
+            else if (Position.x > Tuning.DepthBoundX)
+            {
+                Position.x = Tuning.DepthBoundX;
+                Velocity.x *= Tuning.DepthWallBounce;
+            }
+            if (Position.y < -Tuning.DepthBoundY)
+            {
+                Position.y = -Tuning.DepthBoundY;
+                Velocity.y *= Tuning.DepthWallBounce;
+            }
+            else if (Position.y > Tuning.DepthBoundY)
+            {
+                Position.y = Tuning.DepthBoundY;
+                Velocity.y *= Tuning.DepthWallBounce;
+            }
+
+            // ---------- 見た目の傾き ----------
+            float targetBank = Mathf.Clamp(-Velocity.x / 240f, -1f, 1f) * 45f;
+            VisualBankDeg = Mathf.Lerp(VisualBankDeg, targetBank, Mathf.Clamp01(dt * 10f));
+            float targetPitch = Mathf.Clamp(-Velocity.y / 300f, -1f, 1f) * 26f;
+            VisualPitchDeg = Mathf.Lerp(VisualPitchDeg, targetPitch, Mathf.Clamp01(dt * 8f));
         }
 
         /// <summary>被弾。無敵中は無視される。</summary>
