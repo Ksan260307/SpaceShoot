@@ -32,9 +32,18 @@ namespace GravityZero
         public MeshFilter ShellFilter;
         public MeshRenderer ShellRenderer;
 
-        public Vector3 TargetPosition => transform.position;
+        public Vector3 TargetPosition => State.Position;
         public bool IsAlive => IsActive;
         public bool IsLocked { get; set; }
+
+        /// <summary>いまの位置。当たり判定はここを見る(Transform への問い合わせを省く)。</summary>
+        public Vector3 Position => State.Position;
+
+        /// <summary>被弾したときに縮こまる演出の残り(1→0)。</summary>
+        public float HitReaction { get; private set; }
+
+        private Vector3 _shellScale = Vector3.one;
+        private bool _reactionApplied;
 
         public EnemyKind Kind => State.Kind;
         public bool IsLarge => Size > Tuning.EnemyLargeSize;
@@ -71,6 +80,9 @@ namespace GravityZero
             Size = info.Size;
             Grazed = false;
             IsLocked = false;
+            HitReaction = 0f;
+            _reactionApplied = false;
+            _shellScale = Vector3.one * Size;
 
             transform.position = info.Position;
             transform.rotation = Random.rotation;
@@ -81,7 +93,37 @@ namespace GravityZero
             if (ShellFilter != null && look.Mesh != null) ShellFilter.sharedMesh = look.Mesh;
             if (ShellRenderer != null && look.Materials != null) ShellRenderer.sharedMaterials = look.Materials;
 
-            if (Shell != null) Shell.localScale = look.ShapeScale * Size;
+            _shellScale = look.ShapeScale * Size;
+            if (Shell != null) Shell.localScale = _shellScale;
+        }
+
+        /// <summary>
+        /// 被弾したことを見た目で返す。硬い敵を撃っているとき、
+        /// 効いているのかどうかが分からないと手応えが無いため、一瞬だけ機体を膨らませる。
+        /// </summary>
+        public void ReactToHit()
+        {
+            HitReaction = 1f;
+        }
+
+        /// <summary>被弾リアクションを1フレーム進める。</summary>
+        private void StepHitReaction(float dt)
+        {
+            if (HitReaction <= 0f)
+            {
+                // 一度だけ元の大きさへ戻す(毎フレーム Transform を触らない)
+                if (_reactionApplied && Shell != null)
+                {
+                    Shell.localScale = _shellScale;
+                    _reactionApplied = false;
+                }
+                return;
+            }
+
+            HitReaction = Mathf.Max(0f, HitReaction - dt * 6f);
+            if (Shell == null) return;
+            Shell.localScale = _shellScale * (1f + HitReaction * 0.3f);
+            _reactionApplied = true;
         }
 
         public override void OnSpawned()
@@ -101,6 +143,7 @@ namespace GravityZero
         {
             EnemyBrain.Step(ref State, player, level, dt, out fire);
             transform.position = State.Position;
+            StepHitReaction(dt);
 
             // 進行方向へ機首を向けつつ、ゆっくり自転させて「機械」らしさを出す
             if (State.Velocity.sqrMagnitude > 1f)

@@ -16,6 +16,9 @@ namespace GravityZero
         public float HitRadius => Size + 8f;
         public float ProjectileRadius => Size + 12f;
 
+        /// <summary>いまの位置の写し(当たり判定から何度も読むため)。</summary>
+        public Vector3 Position { get; private set; }
+
         private Transform _model;
 
         private void Awake()
@@ -28,6 +31,7 @@ namespace GravityZero
         {
             Size = size;
             Hp = 1f + Mathf.Floor(size / 12f);
+            Position = position;
             transform.position = position;
             transform.rotation = Quaternion.Euler(rng.Value01() * 360f, rng.Value01() * 360f, rng.Value01() * 360f);
             Drift = rng.OnUnitSphere() * (rng.Value01() * 18f + 4f);
@@ -42,7 +46,8 @@ namespace GravityZero
 
         public void Step(float dt)
         {
-            transform.position += Drift * dt;
+            Position += Drift * dt;
+            transform.position = Position;
             transform.Rotate(Spin * dt, Space.Self);
         }
 

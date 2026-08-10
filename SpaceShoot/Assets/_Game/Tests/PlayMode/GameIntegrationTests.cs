@@ -154,6 +154,213 @@ namespace GravityZero.Tests
         }
 
         [Test]
+        public void OptionsChangeAndPersist()
+        {
+            float before = _game.Settings.MouseSensitivity;
+            _game.StepOption(GameUi.OptionId.Sensitivity, 1);
+            Assert.Greater(_game.Settings.MouseSensitivity, before);
+            Assert.AreEqual(_game.Settings.MouseSensitivity, _game.Input.MouseSensitivity,
+                "設定が入力へ反映される");
+
+            _game.StepOption(GameUi.OptionId.InvertY, 1);
+            Assert.IsTrue(_game.Input.InvertMouseY);
+
+            _game.StepOption(GameUi.OptionId.SfxVolume, -1);
+            Assert.AreEqual(_game.Settings.SfxVolume, _game.Audio.SfxVolume);
+
+            // 保存されているので、読み直しても同じ
+            var reloaded = new GameSettings();
+            reloaded.Load(_game.Store);
+            Assert.That(reloaded.MouseSensitivity, Is.EqualTo(_game.Settings.MouseSensitivity).Within(0.0001f));
+        }
+
+        [Test]
+        public void ScreenShakeSettingCanBeTurnedOff()
+        {
+            _game.StartGame(GameMode.Normal);
+            for (int i = 0; i < 10; i++) _game.StepOption(GameUi.OptionId.ScreenShake, -1);
+            Assert.AreEqual(0f, _game.Settings.ScreenShake);
+            Assert.AreEqual(0f, _game.CameraRig.ShakeScale);
+
+            _game.CameraRig.ShakeIntensity = 0f;
+            _game.CameraRig.AddShake(1.5f);
+            Assert.AreEqual(0f, _game.CameraRig.ShakeIntensity, "揺れを切れる");
+        }
+
+        [Test]
+        public void KeysCanBeRebound()
+        {
+            Assert.IsFalse(_game.RebindTarget.HasValue);
+
+            _game.BeginRebind(GameAction.Fire);
+            Assert.AreEqual(GameAction.Fire, _game.RebindTarget);
+
+            _game.CompleteRebind("Z");
+            Assert.AreEqual("Z", _game.Keys.Get(GameAction.Fire));
+            Assert.IsFalse(_game.RebindTarget.HasValue);
+
+            var reloaded = new KeyConfig();
+            reloaded.Load(_game.Store);
+            Assert.AreEqual("Z", reloaded.Get(GameAction.Fire), "保存される");
+        }
+
+        [Test]
+        public void ResettingOptionsRestoresDefaults()
+        {
+            _game.BeginRebind(GameAction.Fire);
+            _game.CompleteRebind("Z");
+            _game.StepOption(GameUi.OptionId.Sensitivity, 1);
+
+            _game.Ui.OptionsResetRequested.Invoke();
+
+            Assert.AreEqual("Space", _game.Keys.Get(GameAction.Fire));
+            Assert.AreEqual(Tuning.MouseSensitivity, _game.Settings.MouseSensitivity);
+        }
+
+        [Test]
+        public void KillingAnEnemyShowsTheScoreGained()
+        {
+            _game.StartGame(GameMode.Free);
+            var enemy = _game.SpawnEnemy(EnemyKind.Rush);
+            enemy.transform.position = _game.Flight.Position + _game.Flight.Forward * 300f;
+            enemy.State.Position = enemy.transform.position;
+
+            Assert.AreEqual(0, _game.Ui.Popups.ActiveCount);
+            _game.DamageEnemy(enemy, 999f);
+            Assert.AreEqual(1, _game.Ui.Popups.ActiveCount, "得点がその場に出る");
+
+            Step(1.2f);
+            Assert.AreEqual(0, _game.Ui.Popups.ActiveCount, "しばらくすると消える");
+        }
+
+        [Test]
+        public void ShootingAnEnemyMakesItReact()
+        {
+            _game.StartGame(GameMode.Free);
+            var enemy = _game.SpawnEnemy(EnemyKind.Gunner);
+            enemy.transform.position = _game.Flight.Position + _game.Flight.Forward * 200f;
+            enemy.State.Position = enemy.transform.position;
+            enemy.Hp = 999f;
+            Assert.AreEqual(0f, enemy.HitReaction);
+
+            // 敵の目の前に弾を置いて当てる
+            Step(Dt, new FlightInput { Fire = true });
+            for (int i = 0; i < 40 && enemy.HitReaction <= 0f; i++) Step(Dt);
+
+            Assert.Greater(enemy.HitReaction, 0f, "被弾したことが見た目に出る");
+            Assert.Less(enemy.Hp, 999f);
+
+            // 撃ち込みを止めればすぐ収まる
+            Step(0.5f);
+            Assert.AreEqual(0f, enemy.HitReaction);
+        }
+
+        [Test]
+        public void ShootingTheBossMakesItReact()
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.SpawnBoss();
+            Assert.AreEqual(0f, _game.Boss.HitReaction);
+
+            _game.HitBoss(1f);
+            Assert.Greater(_game.Boss.HitReaction, 0f);
+        }
+
+        [Test]
+        public void ComboBarShowsHowLongTheComboLasts()
+        {
+            _game.StartGame(GameMode.Free);
+            Assert.IsFalse(_game.Ui.IsComboVisible);
+
+            for (int i = 0; i < 2; i++)
+            {
+                var enemy = _game.SpawnEnemy(EnemyKind.Rush);
+                enemy.State.Position = _game.Flight.Position + _game.Flight.Forward * 300f;
+                _game.DamageEnemy(enemy, 999f);
+            }
+            Step(Dt);
+
+            Assert.AreEqual(2, _game.Score.Combo);
+            Assert.IsTrue(_game.Ui.IsComboVisible, "コンボ中はゲージが出る");
+            Assert.Greater(_game.Ui.ComboRatio, 0.9f, "撃破直後は満タン");
+
+            Step(Tuning.ComboWindow * 0.5f);
+            Assert.Less(_game.Ui.ComboRatio, 0.6f, "時間とともに減る");
+
+            Step(Tuning.ComboWindow);
+            Assert.AreEqual(0, _game.Score.Combo);
+            Assert.IsFalse(_game.Ui.IsComboVisible, "切れたら消える");
+        }
+
+        [Test]
+        public void BestScoreIsShownWhilePlaying()
+        {
+            _game.Ranking.TrySetBest(GameMode.Normal, 500);
+            _game.StartGame(GameMode.Normal);
+            Step(Dt);
+            StringAssert.Contains("500", _game.Ui.BestLabel);
+
+            _game.Score.AddScore(1000);
+            Step(Dt);
+            StringAssert.Contains("記録更新", _game.Ui.BestLabel, "自己ベストを超えている間は分かるようにする");
+        }
+
+        [Test]
+        public void PauseScreenCanRestartTheRun()
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.Score.AddScore(1000);
+            _game.ToggleHelp();
+            Assert.AreEqual(GameState.Paused, _game.State);
+
+            _game.Ui.RestartRequested.Invoke();
+
+            Assert.AreEqual(GameState.Playing, _game.State);
+            Assert.AreEqual(0, _game.Score.Score, "やり直しでスコアが戻る");
+            Assert.IsFalse(_game.Ui.IsHelpVisible);
+        }
+
+        [Test]
+        public void HelpOpensByItselfOnlyOnTheFirstRun()
+        {
+            // SetUp では毎回まっさらな保存先を使うので、この時点で1回目
+            Assert.IsTrue(_game.Ui.IsHelpVisible, "初回は操作説明を開いておく");
+
+            var store = _game.Store;
+            _game.ToggleHelp();
+            Assert.IsFalse(_game.Ui.IsHelpVisible);
+
+            // 同じ保存先で組み直すと、もう自動では開かない
+            var root = new GameObject("SecondRun");
+            root.SetActive(false);
+            var boot = root.AddComponent<GameBootstrap>();
+            boot.RandomOverride = new DeterministicRandomSource(1);
+            boot.StoreOverride = store;
+            root.SetActive(true);
+            try
+            {
+                Assert.IsFalse(boot.Director.Ui.IsHelpVisible, "2回目からは邪魔をしない");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        public void DebugOverlayTogglesWithoutBreakingTheGame()
+        {
+            _game.StartGame(GameMode.Normal);
+            _game.ShowDebugInfo = true;
+            Step(0.2f);
+            Assert.AreEqual(GameState.Playing, _game.State);
+
+            _game.ShowDebugInfo = false;
+            Step(0.2f);
+            Assert.AreEqual(GameState.Playing, _game.State);
+        }
+
+        [Test]
         public void TakingDamageFlashesTheScreen()
         {
             _game.StartGame(GameMode.Normal);
@@ -312,8 +519,13 @@ namespace GravityZero.Tests
             FindButton("BtnStartLevel").onClick.Invoke();
             Assert.AreEqual(3, _game.StartLevel);
 
-            FindButton("BtnHelp").onClick.Invoke();
-            Assert.IsTrue(_game.Ui.IsHelpVisible);
+            // 初回起動では操作説明が開いた状態から始まる
+            var help = FindButton("BtnHelp");
+            help.onClick.Invoke();
+            Assert.IsFalse(_game.Ui.IsHelpVisible, "押すと閉じる");
+
+            help.onClick.Invoke();
+            Assert.IsTrue(_game.Ui.IsHelpVisible, "もう一度押すと開く");
         }
 
         [Test]

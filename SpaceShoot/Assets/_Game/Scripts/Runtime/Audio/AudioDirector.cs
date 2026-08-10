@@ -20,6 +20,34 @@ namespace GravityZero
         public bool Muted { get; set; }
         public float SfxVolume { get; set; } = 0.7f;
 
+        private float _bgmVolume = 0.35f;
+        private float _duck = 1f;
+
+        /// <summary>BGMの音量。</summary>
+        public float BgmVolume
+        {
+            get => _bgmVolume;
+            set
+            {
+                _bgmVolume = Mathf.Clamp01(value);
+                ApplyBgmVolume();
+            }
+        }
+
+        /// <summary>
+        /// ポーズ中などに音量を下げる。UIの操作音が埋もれないようにするため。
+        /// </summary>
+        public void SetDucked(bool ducked)
+        {
+            _duck = ducked ? 0.3f : 1f;
+            ApplyBgmVolume();
+        }
+
+        private void ApplyBgmVolume()
+        {
+            if (_bgm != null) _bgm.volume = _bgmVolume * _duck;
+        }
+
         /// <summary>同じ効果音を鳴らす最短間隔(秒)。</summary>
         private static float MinInterval(Sfx kind)
         {
@@ -57,8 +85,8 @@ namespace GravityZero
             _bgm = gameObject.AddComponent<AudioSource>();
             _bgm.playOnAwake = false;
             _bgm.loop = true;
-            _bgm.volume = 0.35f;
             _bgm.clip = bgmClip;
+            ApplyBgmVolume();
         }
 
         public void Play(Sfx kind, float volumeScale = 1f)
@@ -73,7 +101,7 @@ namespace GravityZero
             var src = _voices[_voiceCursor];
             _voiceCursor = (_voiceCursor + 1) % _voices.Count;
             src.clip = clip;
-            src.volume = Mathf.Clamp01(SfxVolume * volumeScale);
+            src.volume = Mathf.Clamp01(SfxVolume * volumeScale * _duck);
             src.pitch = 1f;
             src.Play();
         }

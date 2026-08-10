@@ -9,8 +9,11 @@ namespace GravityZero
     ///
     /// ロジックの本体は純粋なクラス(FlightModel / ScoreBoard / EnemyBrain など)にあり、
     /// このクラスはそれらをつなぎ、見た目と当たり判定を扱う。
+    ///
+    /// 毎フレームまわる戦闘まわり(飛翔体の更新と当たり判定)は
+    /// <c>GameDirector.Combat.cs</c> に分けてある。
     /// </summary>
-    public sealed class GameDirector : MonoBehaviour
+    public sealed partial class GameDirector : MonoBehaviour
     {
         // ---------- 参照 ----------
         public GameAssets Assets;
@@ -37,6 +40,8 @@ namespace GravityZero
         public readonly GravityWellModel Well = new GravityWellModel();
         public readonly BossDirector BossDirector = new BossDirector();
         public readonly KeyConfig Keys = new KeyConfig();
+        /// <summary>マウス感度・音量・画面効果の設定。</summary>
+        public readonly GameSettings Settings = new GameSettings();
 
         public RankingBoard Ranking { get; private set; }
         public SpawnDirector Spawner { get; private set; }
@@ -53,6 +58,8 @@ namespace GravityZero
         public float ChallengeTimeLeft { get; private set; }
         /// <summary>デバッグの無敵。</summary>
         public bool GodMode { get; set; }
+        /// <summary>動作状況(FPS・敵数など)の表示。F3で切り替える。</summary>
+        public bool ShowDebugInfo { get; set; }
         /// <summary>
         /// 通常ショット・レーザー・敵弾にも購入VFX(1個あたり4〜10個のパーティクルシステム)を使う。
         /// 見栄えは上がるが数が多いため重い。内蔵GPU向けに既定は false。
@@ -85,6 +92,8 @@ namespace GravityZero
 
         private float _wispFireTimer;
         private float _damageFlash;
+        /// <summary>狙える対象の一覧を作り直す必要があるか。</summary>
+        private bool _targetsDirty = true;
         private float _playerDeathTimer;
         private bool _resultPending;
         private float _time;
@@ -155,6 +164,7 @@ namespace GravityZero
             Ranking = new RankingBoard(Store);
             Spawner = new SpawnDirector(Rng);
             Keys.Load(Store);
+            Settings.Load(Store);
             StartLevel = Ranking.GetStartLevel();
 
             if (Input != null) Input.Keys = Keys;
@@ -187,15 +197,39 @@ namespace GravityZero
                 Ui.HelpRequested = ToggleHelp;
                 Ui.RestartRequested = () => StartGame(Mode);
                 Ui.ReturnToTitleRequested = ReturnToTitle;
+
+                Ui.OptionStepRequested = StepOption;
+                Ui.RebindRequested = BeginRebind;
+                Ui.OptionsResetRequested = () =>
+                {
+                    Settings.ResetToDefault();
+                    Keys.ResetToDefault();
+                    SaveOptions();
+                };
+                Ui.RefreshOptions(Settings, Keys, null);
             }
             if (Vfx != null) Vfx.Initialize(Assets);
             if (Audio != null) Audio.Initialize(Assets != null ? Assets.Bgm : null);
+            ApplySettings();
 
             ApplySkybox();
             ResetRun(GameMode.Normal);
             State = GameState.Title;
             if (Ui != null) { Ui.ShowTitle(true); Ui.ShowResult(false); Ui.ShowHelp(false); }
             SetCursorCaptured(false); // タイトルはボタン操作なのでカーソルを出す
+            ShowHelpOnFirstRun();
+        }
+
+        /// <summary>
+        /// 初回起動のときだけ操作説明を開いておく。
+        /// タイトルに HELP ボタンはあるが、初見の人はまず押さずに始めてしまうため。
+        /// </summary>
+        private void ShowHelpOnFirstRun()
+        {
+            if (Ui == null || Store == null) return;
+            if (Store.HasKey(Tuning.KeyStorageSeenHelp)) return;
+            Store.SetString(Tuning.KeyStorageSeenHelp, "1");
+            ToggleHelp();
         }
 
         private void BuildEnemyAssets()
@@ -443,6 +477,7 @@ namespace GravityZero
             }
             foreach (var w in _wisps) w.SetEquipped(false);
             if (Audio != null) Audio.StopBeam();
+            if (Ui != null && Ui.Popups != null) Ui.Popups.Clear();
             if (CameraRig != null) CameraRig.SnapToTarget(Flight);
 
             // 隕石は飛び方に合わせて配置し直す(奥行型では奥から流れてくる)
@@ -474,6 +509,7 @@ namespace GravityZero
         {
             if (dt <= 0f) return;
             _time += dt;
+            _targetsDirty = true;
 
             if (State == GameState.Paused) return;
 
@@ -531,6 +567,12 @@ namespace GravityZero
             UpdateDeathSequence(dt);
 
             if (_damageFlash > 0f) _damageFlash = Mathf.Max(0f, _damageFlash - dt * 2.2f);
+
+            // 得点表示はゲーム内の経過時間で動かす(テストからの手動更新でも同じ挙動になる)
+            if (Ui != null && Ui.Popups != null && CameraRig != null)
+            {
+                Ui.Popups.Step(dt, CameraRig.Camera);
+            }
 
             if (playing && Mode == GameMode.Challenge)
             {
@@ -677,10 +719,21 @@ namespace GravityZero
             _beam.localScale = new Vector3(pulse, pulse, Tuning.BeamRange);
         }
 
+        /// <summary>
+        /// ロックオン・追尾兵器が狙える対象を集める。
+        /// 1フレームに何度も呼ばれるので、同じフレーム内では作り直さない。
+        /// </summary>
         private void CollectTargets()
         {
+            if (!_targetsDirty) return;
+            _targetsDirty = false;
+
             _targetBuffer.Clear();
-            _enemies.ForEachActive(e => _targetBuffer.Add(e));
+            var items = _enemies.Items;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].IsActive) _targetBuffer.Add(items[i]);
+            }
             if (_boss != null && _boss.Active) _targetBuffer.Add(_boss);
         }
 
@@ -763,6 +816,7 @@ namespace GravityZero
             var actor = _enemies.Get();
             if (actor == null) return null;
             actor.Setup(info, _enemyLooks[(int)info.Kind]);
+            _targetsDirty = true;
             return actor;
         }
 
@@ -792,457 +846,9 @@ namespace GravityZero
             if (_boss == null) return;
             Vector3 pos = Flight.Position + Flight.Forward * (Tuning.SpawnDistance + 200f);
             _boss.Spawn(pos, Score.Level);
+            _targetsDirty = true;
             if (Audio != null) Audio.Play(Sfx.Alarm);
             if (CameraRig != null) CameraRig.AddShake(0.4f);
-        }
-
-        // ==================================================================
-        // 飛翔体
-        // ==================================================================
-
-        private void UpdateProjectilePools(float dt)
-        {
-            StepProjectiles(_bullets, dt);
-            StepProjectiles(_lasers, dt);
-            StepProjectiles(_comets, dt);
-            StepProjectiles(_missiles, dt);
-        }
-
-        private void StepProjectiles(ActorPool<Projectile> pool, float dt)
-        {
-            pool.ForEachActive(p =>
-            {
-                if (p.Retarget && (p.Target == null || !p.Target.IsAlive))
-                {
-                    CollectTargets();
-                    p.Target = HomingSolver.FindNearest(p.transform.position, _targetBuffer);
-                }
-                if (!p.Step(dt) || (p.transform.position - Flight.Position).sqrMagnitude >
-                    Tuning.DespawnDistance * Tuning.DespawnDistance)
-                {
-                    pool.Release(p);
-                }
-            });
-        }
-
-        // ==================================================================
-        // 敵
-        // ==================================================================
-
-        private void UpdateEnemies(float dt, bool playing)
-        {
-            _enemies.ForEachActive(enemy =>
-            {
-                if (!enemy.IsActive) return;
-
-                if (playing)
-                {
-                    Vector3 pull = Well.PullDelta(enemy.transform.position, dt);
-                    if (pull != Vector3.zero) enemy.ApplyPull(pull);
-                }
-
-                // 敵が合わせるのは「自機の基本速度」。ブーストしたぶんだけ置き去りにできる
-                Vector3 pace = Flight.Style == FlightStyle.Depth
-                    ? Vector3.forward * Tuning.DepthCruiseSpeed
-                    : Flight.Forward * Mathf.Min(Flight.ForwardSpeed, Tuning.EnemyMaxSpeed * 0.8f);
-                var anchor = new PlayerAnchor(Flight.Position, Flight.Velocity, pace);
-                if (!enemy.Step(dt, anchor, Score.Level, out var fire, Flight.Style))
-                {
-                    DespawnEnemy(enemy);
-                    return;
-                }
-
-                if (fire.Wants && playing) FireEnemyShot(enemy, fire);
-
-                // 重力球の継続ダメージ
-                if (playing && Well.IsInDamageRadius(enemy.transform.position, enemy.Size))
-                {
-                    if (DamageEnemy(enemy, Tuning.WellDps * dt)) return;
-                }
-
-                // 通常弾
-                _bullets.ForEachActive(b =>
-                {
-                    if (!enemy.IsActive || !b.IsActive) return;
-                    float r = enemy.HitRadius;
-                    if ((b.transform.position - enemy.transform.position).sqrMagnitude < r * r)
-                    {
-                        _bullets.Release(b);
-                        if (Vfx != null) Vfx.Play(VfxDirector.Hit, b.transform.position, 0.6f);
-                        DamageEnemy(enemy, b.Damage);
-                    }
-                });
-
-                // 追尾兵器
-                HitByPool(_lasers, enemy);
-                HitByPool(_comets, enemy);
-                HitByPool(_missiles, enemy);
-
-                // 照射ビーム
-                if (enemy.IsActive && Sub.BeamActive && IsInBeam(enemy.transform.position, enemy.Size))
-                {
-                    if (DamageEnemy(enemy, Tuning.BeamDps * dt)) return;
-                }
-
-                if (!enemy.IsActive) return;
-
-                // 接触ダメージは廃止。敵とはすり抜け、被弾は弾によるものだけにしている
-                float dist = (enemy.transform.position - Flight.Position).magnitude;
-
-                // グレイズ(敵すれすれ通過)
-                if (playing && !enemy.Grazed && dist < enemy.Size + Tuning.PlayerHitRadius + Tuning.GrazePad)
-                {
-                    enemy.Grazed = true;
-                    Score.RegisterGraze();
-                    if (Audio != null) Audio.Play(Sfx.LockOn, 0.25f);
-                }
-            });
-        }
-
-        private void HitByPool(ActorPool<Projectile> pool, EnemyActor enemy)
-        {
-            pool.ForEachActive(p =>
-            {
-                if (!enemy.IsActive || !p.IsActive) return;
-                float r = enemy.ProjectileRadius;
-                if ((p.transform.position - enemy.transform.position).sqrMagnitude < r * r)
-                {
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, p.transform.position, 0.8f);
-                    pool.Release(p);
-                    DamageEnemy(enemy, p.Damage);
-                }
-            });
-        }
-
-        private bool IsInBeam(Vector3 position, float radius)
-        {
-            Vector3 local = Quaternion.Inverse(Flight.Rotation) * (position - Flight.Position);
-            if (local.z < 0f || local.z > Tuning.BeamRange) return false;
-            float r = Tuning.BeamRadius + radius;
-            return local.x * local.x + local.y * local.y < r * r;
-        }
-
-        /// <summary>敵にダメージを与える。倒したら true。</summary>
-        public bool DamageEnemy(EnemyActor enemy, float amount)
-        {
-            if (enemy == null || !enemy.IsActive) return false;
-            enemy.Hp -= amount;
-            if (enemy.Hp > 0f) return false;
-            DestroyEnemy(enemy, true);
-            return true;
-        }
-
-        private void DestroyEnemy(EnemyActor enemy, bool awardScore)
-        {
-            Vector3 pos = enemy.transform.position;
-            LockOn.Remove(enemy);
-            _enemies.Release(enemy);
-
-            if (Vfx != null) Vfx.Play(VfxDirector.Explosion, pos, 1f, enemy.TintColor);
-            if (Audio != null) Audio.Play(Sfx.Explosion, 0.5f);
-
-            if (!awardScore) return;
-
-            Score.RegisterKill(enemy.IsLarge);
-            if (ItemDrops.ShouldDrop(Rng, Sub.HasWeapon)) SpawnPickup(pos, ItemDrops.PickType(Rng));
-        }
-
-        private void DespawnEnemy(EnemyActor enemy)
-        {
-            LockOn.Remove(enemy);
-            _enemies.Release(enemy);
-        }
-
-        /// <summary>
-        /// 敵の射撃。弾数と広がりは種類ごとに変わる。
-        /// 画面上の敵弾が増えすぎたときは見送り、避けられない弾幕にならないようにする。
-        /// </summary>
-        private void FireEnemyShot(EnemyActor enemy, EnemyFireOrder order)
-        {
-            int count = Mathf.Max(1, order.Count);
-            if (_enemyShots.ActiveCount + count > Tuning.MaxEnemyShots) return;
-
-            Vector3 origin = enemy.transform.position;
-            Vector3 dir = (Flight.Position - origin);
-            if (dir.sqrMagnitude < 1e-4f) return;
-            dir.Normalize();
-
-            Vector3 side = Vector3.Cross(dir, Vector3.up);
-            side = side.sqrMagnitude > 1e-4f ? side.normalized : Vector3.right;
-
-            for (int i = 0; i < count; i++)
-            {
-                var shot = _enemyShots.Get();
-                if (shot == null) break;
-
-                // -1..+1 に割り振って左右へ広げる
-                float t = count == 1 ? 0f : (i / (float)(count - 1)) * 2f - 1f;
-                Vector3 aim = Quaternion.AngleAxis(t * order.SpreadDeg, Vector3.Cross(side, dir)) * dir;
-
-                shot.CruiseSpeed = 0f;
-                shot.Launch(origin, aim * Tuning.GunnerShotSpeed, Tuning.EnemyShotDamage, 5f);
-            }
-            if (Audio != null) Audio.Play(Sfx.Shot, 0.25f);
-        }
-
-        // ==================================================================
-        // ボス
-        // ==================================================================
-
-        private void UpdateBoss(float dt, bool playing)
-        {
-            if (_boss == null) return;
-
-            if (_boss.Dying)
-            {
-                if (_boss.StepDying(dt))
-                {
-                    Vector3 pos = _boss.transform.position;
-                    if (Vfx != null) Vfx.Play(VfxDirector.BigExplosion, pos, 2.2f);
-                    if (Audio != null) Audio.Play(Sfx.Explosion);
-                    if (CameraRig != null) CameraRig.AddShake(1.6f);
-                    _boss.Deactivate();
-                }
-                else if (Random.value < dt * 16f && Vfx != null)
-                {
-                    Vfx.Play(VfxDirector.Explosion,
-                        _boss.transform.position + Random.insideUnitSphere * 60f, 0.9f);
-                }
-                return;
-            }
-
-            if (!_boss.Active) return;
-
-            var action = _boss.Step(dt, Flight.Position, Score.Level, Flight.Style);
-            if (playing && action.FireAimed)
-            {
-                foreach (var v in BossBrain.AimedShotVelocities(_boss.transform.position, Flight.Position))
-                {
-                    var shot = _enemyShots.Get();
-                    if (shot == null) break;
-                    shot.CruiseSpeed = 0f;
-                    shot.Launch(_boss.transform.position, v, Tuning.BossShotDamage, 6f);
-                }
-            }
-            if (playing && action.FireRadial)
-            {
-                float baseAngle = Rng.Value01() * Mathf.PI * 2f;
-                foreach (var v in BossBrain.RadialShotVelocities(_boss.transform.position, Flight.Position, baseAngle))
-                {
-                    var shot = _enemyShots.Get();
-                    if (shot == null) break;
-                    shot.CruiseSpeed = 0f;
-                    shot.Launch(_boss.transform.position, v, Tuning.BossShotDamage, 6f);
-                }
-                if (Audio != null) Audio.Play(Sfx.Volley, 0.5f);
-            }
-
-            // 弾との衝突
-            _bullets.ForEachActive(b =>
-            {
-                if (!_boss.Active || !b.IsActive) return;
-                float r = _boss.HitRadius;
-                if ((b.transform.position - _boss.transform.position).sqrMagnitude < r * r)
-                {
-                    _bullets.Release(b);
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, b.transform.position, 0.7f);
-                    HitBoss(b.Damage);
-                }
-            });
-            BossHitByPool(_lasers);
-            BossHitByPool(_comets);
-            BossHitByPool(_missiles);
-
-            if (playing && Sub.BeamActive && _boss.Active && IsInBeam(_boss.transform.position, _boss.Size))
-            {
-                HitBoss(Tuning.BeamDps * dt);
-            }
-
-            // 接触ダメージは廃止(ボスも同じ。被弾は弾によるものだけ)
-        }
-
-        private void BossHitByPool(ActorPool<Projectile> pool)
-        {
-            pool.ForEachActive(p =>
-            {
-                if (_boss == null || !_boss.Active || !p.IsActive) return;
-                float r = _boss.HitRadius + 6f;
-                if ((p.transform.position - _boss.transform.position).sqrMagnitude < r * r)
-                {
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, p.transform.position, 0.9f);
-                    pool.Release(p);
-                    HitBoss(p.Damage);
-                }
-            });
-        }
-
-        /// <summary>ボスにダメージを与える。</summary>
-        public void HitBoss(float amount)
-        {
-            if (_boss == null || !_boss.Active) return;
-            if (!_boss.TakeDamage(amount)) return;
-
-            _boss.Active = false;
-            _boss.Dying = true;
-            _boss.DyingTime = 0f;
-            LockOn.Remove(_boss);
-
-            // 残っているボス弾を消す(理不尽な被弾を防ぐ)
-            _enemyShots.ForEachActive(s =>
-            {
-                if (Vfx != null) Vfx.Play(VfxDirector.Hit, s.transform.position, 0.4f);
-                _enemyShots.Release(s);
-            });
-
-            Score.RegisterBossDefeat();
-            BossDirector.OnDefeated(Score.Score);
-            SpawnPickup(_boss.transform.position, ItemType.Repair);
-            if (Vfx != null) Vfx.Play(VfxDirector.Explosion, _boss.transform.position, 1.6f);
-            if (CameraRig != null) CameraRig.AddShake(0.6f);
-        }
-
-        // ==================================================================
-        // 敵弾・アイテム・隕石
-        // ==================================================================
-
-        private void UpdateEnemyShots(float dt, bool playing)
-        {
-            _enemyShots.ForEachActive(s =>
-            {
-                if (!s.Step(dt))
-                {
-                    _enemyShots.Release(s);
-                    return;
-                }
-
-                // 重力球は敵弾も飲み込む
-                if (Well.EatsShotAt(s.transform.position))
-                {
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, s.transform.position, 0.4f);
-                    _enemyShots.Release(s);
-                    return;
-                }
-
-                if (!playing) return;
-
-                float r = Tuning.PlayerHitRadius + 8f;
-                if ((s.transform.position - Flight.Position).sqrMagnitude >= r * r) return;
-
-                if (Aerobatics.IsDeflecting)
-                {
-                    // バレルロール中は弾き飛ばす
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, s.transform.position, 0.8f);
-                    _enemyShots.Release(s);
-                    return;
-                }
-
-                _enemyShots.Release(s);
-                DamagePlayer(s.Damage);
-            });
-        }
-
-        private void UpdatePickups(float dt, bool playing)
-        {
-            _pickups.ForEachActive(item =>
-            {
-                bool taken = item.Step(dt, Flight.Position, out bool expired);
-                if (expired)
-                {
-                    _pickups.Release(item);
-                    return;
-                }
-                if (!taken || !playing) return;
-
-                if (item.Type == ItemType.Repair)
-                {
-                    Vitals.Heal(Tuning.RepairHeal);
-                    Score.AddScore(Tuning.RepairScore);
-                }
-                else
-                {
-                    Sub.Equip(SubWeapons.FromItem(item.Type));
-                    Score.AddScore(Tuning.ItemScore);
-                }
-                if (Audio != null) Audio.Play(Sfx.Pickup);
-                _pickups.Release(item);
-            });
-        }
-
-        /// <summary>アイテムを落とす。</summary>
-        public PickupActor SpawnPickup(Vector3 position, ItemType type)
-        {
-            var item = _pickups.Get();
-            if (item == null) return null;
-            Vector3 vel = Rng.OnUnitSphere() * 30f;
-            item.Setup(type, position, vel, _pickupMaterials[(int)type]);
-            return item;
-        }
-
-        private void UpdateMeteors(float dt)
-        {
-            for (int i = 0; i < _meteors.Count; i++)
-            {
-                var m = _meteors[i];
-                m.Step(dt);
-
-                // 遠すぎる(奥行型では後ろへ抜けた)隕石は湧き直させ、景観を保つ
-                bool passed = Flight.Style == FlightStyle.Depth &&
-                              m.transform.position.z < Flight.Position.z - 250f;
-                if (passed || (m.transform.position - Flight.Position).sqrMagnitude >
-                    Tuning.DespawnDistance * Tuning.DespawnDistance)
-                {
-                    m.Respawn(Flight.Position, Rng, Flight.Style);
-                    continue;
-                }
-
-                _bullets.ForEachActive(b =>
-                {
-                    float r = m.HitRadius;
-                    if ((b.transform.position - m.transform.position).sqrMagnitude < r * r)
-                    {
-                        _bullets.Release(b);
-                        DamageMeteor(m, b.Damage);
-                    }
-                });
-                MeteorHitByPool(_comets, m);
-                MeteorHitByPool(_missiles, m);
-
-                if (Sub.BeamActive && IsInBeam(m.transform.position, m.Size))
-                {
-                    DamageMeteor(m, Tuning.BeamDps * dt);
-                }
-                if (Well.IsInDamageRadius(m.transform.position, m.Size))
-                {
-                    DamageMeteor(m, Tuning.WellDps * dt);
-                }
-            }
-        }
-
-        private void MeteorHitByPool(ActorPool<Projectile> pool, MeteorActor meteor)
-        {
-            pool.ForEachActive(p =>
-            {
-                float r = meteor.ProjectileRadius;
-                if ((p.transform.position - meteor.transform.position).sqrMagnitude < r * r)
-                {
-                    if (Vfx != null) Vfx.Play(VfxDirector.Hit, p.transform.position, 0.7f);
-                    pool.Release(p);
-                    DamageMeteor(meteor, p.Damage);
-                }
-            });
-        }
-
-        /// <summary>隕石にダメージを与える。壊れたら true。</summary>
-        public bool DamageMeteor(MeteorActor meteor, float amount)
-        {
-            if (meteor == null || !meteor.TakeDamage(amount)) return false;
-
-            if (Vfx != null) Vfx.Play(VfxDirector.Explosion, meteor.transform.position, 1.1f,
-                new Color(0.6f, 0.67f, 0.73f));
-            if (Audio != null) Audio.Play(Sfx.Explosion, 0.4f);
-            if (Rng.Value01() < Tuning.RockDropChance) SpawnPickup(meteor.transform.position, ItemDrops.PickType(Rng));
-            meteor.Respawn(Flight.Position, Rng, Flight.Style);
-            return true;
         }
 
         private void UpdateWell(float dt, bool playing)
@@ -1368,11 +974,13 @@ namespace GravityZero
             Ui.SetSub(Sub.Equipped, Sub.GaugeRatio);
             Ui.SetGun(Score.ShotLevel);
             Ui.SetWisp(Score.WispCount);
-            Ui.SetCombo(Score.Combo);
+            Ui.SetCombo(Score.Combo, Score.ComboTimer / Tuning.ComboWindow);
+            Ui.SetBest(Ranking != null ? Ranking.GetBest(Mode) : 0, Score.Score);
             Ui.SetLockCount(LockOn.LockedCount);
             Ui.SetChallengeTime(ChallengeTimeLeft, Mode == GameMode.Challenge && State == GameState.Playing);
             Ui.SetBoost(Flight.Boost.Charge, Flight.Boost.IsExhausted);
-            Ui.SetDamageFlash(_damageFlash);
+            Ui.SetDamageFlash(_damageFlash * Settings.ScreenShake);
+            Ui.SetDebugText(ShowDebugInfo ? BuildDebugText() : "");
             Ui.SetBoss(_boss != null && _boss.Active, _boss != null ? _boss.HpRatio : 0f);
             Ui.SetWarning(Flight.OutOfBounds ? "RETURN TO COMBAT AREA" : "");
 
@@ -1382,16 +990,42 @@ namespace GravityZero
             if (Ui.Radar != null)
             {
                 Ui.Radar.Begin();
-                _enemies.ForEachActive(e => Ui.Radar.Plot(e.transform.position, Flight.Position, Flight.Rotation,
-                    e.Kind == EnemyKind.Gunner ? new Color(1f, 0.65f, 0.2f) : new Color(1f, 0.35f, 0.45f)));
-                _pickups.ForEachActive(p => Ui.Radar.Plot(p.transform.position, Flight.Position, Flight.Rotation,
-                    new Color(0.4f, 1f, 0.6f), 6f));
+
+                var gunnerColor = new Color(1f, 0.65f, 0.2f);
+                var enemyColor = new Color(1f, 0.35f, 0.45f);
+                var enemies = _enemies.Items;
+                for (int i = 0; i < enemies.Count; i++)
+                {
+                    var e = enemies[i];
+                    if (!e.IsActive) continue;
+                    Ui.Radar.Plot(e.Position, Flight.Position, Flight.Rotation,
+                        e.Kind == EnemyKind.Gunner ? gunnerColor : enemyColor);
+                }
+
+                var pickupColor = new Color(0.4f, 1f, 0.6f);
+                var pickups = _pickups.Items;
+                for (int i = 0; i < pickups.Count; i++)
+                {
+                    var p = pickups[i];
+                    if (!p.IsActive) continue;
+                    Ui.Radar.Plot(p.transform.position, Flight.Position, Flight.Rotation, pickupColor, 6f);
+                }
                 if (_boss != null && _boss.Active)
                 {
                     Ui.Radar.Plot(_boss.transform.position, Flight.Position, Flight.Rotation, Color.red, 14f);
                 }
                 Ui.Radar.End();
             }
+        }
+
+        /// <summary>動作状況の1行表示(F3)。処理落ちの原因を切り分けるために出す。</summary>
+        private string BuildDebugText()
+        {
+            float fps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 0f;
+            return $"FPS {fps:0}   LV {Score.Level}  {(Flight.Style == FlightStyle.Depth ? "DEPTH" : "FIELD")}\n" +
+                   $"ENEMY {ActiveEnemyCount}/{DifficultyCurve.MaxLiveEnemies(Score.Level)}   " +
+                   $"SHOT {ActiveBulletCount}+{ActiveLaserCount}   ENEMY SHOT {ActiveEnemyShotCount}\n" +
+                   $"SPEED {Flight.Speed:0}   BOOST {Flight.Boost.Charge * 100f:0}%";
         }
 
         /// <summary>ロックオン中の敵に枠を出す。捕捉状況が一目で分かるようにする。</summary>
@@ -1453,6 +1087,15 @@ namespace GravityZero
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb == null) return;
 
+            // キー割り当ての入力待ちは、ほかの操作より先に処理する
+            if (RebindTarget.HasValue)
+            {
+                PollRebind();
+                return;
+            }
+
+            if (kb.f3Key.wasPressedThisFrame) ShowDebugInfo = !ShowDebugInfo;
+
             if (State == GameState.Title)
             {
                 if (kb.digit1Key.wasPressedThisFrame) StartGame(GameMode.Normal);
@@ -1474,26 +1117,128 @@ namespace GravityZero
             if (State == GameState.Paused && kb.tKey.wasPressedThisFrame) ReturnToTitle();
         }
 
+        /// <summary>ポーズ中は音を絞り、カーソルを出す。</summary>
+        private void SetPaused(bool paused)
+        {
+            SetCursorCaptured(!paused);
+            if (Audio != null) Audio.SetDucked(paused);
+        }
+
         /// <summary>ポーズ(ヘルプ)の切り替え。</summary>
         public void ToggleHelp()
         {
             if (State == GameState.Playing)
             {
                 State = GameState.Paused;
-                SetCursorCaptured(false);
-                if (Ui != null) { Ui.SetHelpText(Keys, CurrentMode, Flight.Style); Ui.ShowHelp(true); }
+                SetPaused(true);
+                if (Ui != null)
+                {
+                    Ui.SetHelpText(Keys, CurrentMode, Flight.Style);
+                    Ui.RefreshOptions(Settings, Keys, null);
+                    Ui.SetHelpContext(true);
+                    Ui.ShowHelp(true);
+                }
             }
             else if (State == GameState.Paused)
             {
                 State = GameState.Playing;
-                SetCursorCaptured(true);
+                RebindTarget = null;
+                SetPaused(false);
                 if (Ui != null) Ui.ShowHelp(false);
             }
             else if (State == GameState.Title && Ui != null)
             {
                 bool show = !Ui.IsHelpVisible;
                 Ui.SetHelpText(Keys, CurrentMode, Flight.Style);
+                Ui.RefreshOptions(Settings, Keys, null);
+                Ui.SetHelpContext(false);
                 Ui.ShowHelp(show);
+                if (!show) RebindTarget = null;
+            }
+        }
+
+        // ==================================================================
+        // 設定(オプション / キー割り当て)
+        // ==================================================================
+
+        /// <summary>いまキー割り当ての入力待ちになっている操作。</summary>
+        public GameAction? RebindTarget { get; private set; }
+
+        /// <summary>設定を1段階変える。</summary>
+        public void StepOption(GameUi.OptionId id, int direction)
+        {
+            switch (id)
+            {
+                case GameUi.OptionId.Sensitivity: Settings.StepSensitivity(direction); break;
+                case GameUi.OptionId.InvertY: Settings.InvertMouseY = !Settings.InvertMouseY; break;
+                case GameUi.OptionId.SfxVolume: Settings.StepSfxVolume(direction); break;
+                case GameUi.OptionId.BgmVolume: Settings.StepBgmVolume(direction); break;
+                case GameUi.OptionId.ScreenShake: Settings.StepScreenShake(direction); break;
+            }
+            SaveOptions();
+        }
+
+        /// <summary>キー割り当ての入力待ちに入る。</summary>
+        public void BeginRebind(GameAction action)
+        {
+            RebindTarget = action;
+            if (Ui != null) Ui.RefreshOptions(Settings, Keys, RebindTarget);
+        }
+
+        /// <summary>入力待ち中に押されたキーを割り当てる。</summary>
+        public void CompleteRebind(string keyName)
+        {
+            if (!RebindTarget.HasValue || string.IsNullOrEmpty(keyName)) return;
+            Keys.Assign(RebindTarget.Value, keyName);
+            RebindTarget = null;
+            SaveOptions();
+            if (Audio != null) Audio.Play(Sfx.Pickup, 0.5f);
+        }
+
+        /// <summary>設定を保存し、各所へ反映する。</summary>
+        public void SaveOptions()
+        {
+            Settings.Save(Store);
+            Keys.Save(Store);
+            ApplySettings();
+            if (Ui != null) Ui.RefreshOptions(Settings, Keys, RebindTarget);
+        }
+
+        /// <summary>設定を入力・音・演出へ反映する。</summary>
+        public void ApplySettings()
+        {
+            if (Input != null)
+            {
+                Input.MouseSensitivity = Settings.MouseSensitivity;
+                Input.InvertMouseY = Settings.InvertMouseY;
+            }
+            if (Audio != null)
+            {
+                Audio.SfxVolume = Settings.SfxVolume;
+                Audio.BgmVolume = Settings.BgmVolume;
+            }
+            if (CameraRig != null) CameraRig.ShakeScale = Settings.ScreenShake;
+        }
+
+        /// <summary>入力待ち中のキー取得。押されたキー名を返す(無ければ null)。</summary>
+        private void PollRebind()
+        {
+            if (!RebindTarget.HasValue) return;
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb == null) return;
+
+            if (kb.escapeKey.wasPressedThisFrame)
+            {
+                RebindTarget = null;
+                if (Ui != null) Ui.RefreshOptions(Settings, Keys, null);
+                return;
+            }
+
+            foreach (var key in kb.allKeys)
+            {
+                if (!key.wasPressedThisFrame) continue;
+                CompleteRebind(key.keyCode.ToString());
+                return;
             }
         }
 

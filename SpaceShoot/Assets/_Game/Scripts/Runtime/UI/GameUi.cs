@@ -13,8 +13,13 @@ namespace GravityZero
     {
         // HUD
         private Text _score, _level, _modeText, _subText, _gunText, _wispText, _comboText, _timerText, _warnText, _lockText;
-        private Image _hpFill, _subFill, _bossFill, _boostFill;
-        private Image _damageFlash;
+        private Text _bestText;
+        private Image _hpFill, _subFill, _bossFill, _boostFill, _comboFill;
+        private GameObject _comboBar;
+        private Image _damageFlash, _subIcon;
+        private Text _debugText;
+        private GameAssets _assets;
+        private ScorePopupLayer _popups;
         private RectTransform _bossWrap, _radarRoot;
         private RadarView _radar;
         private Image _bossDirArrow;
@@ -41,14 +46,18 @@ namespace GravityZero
         // ヘルプ
         private RectTransform _helpRoot;
         private Text _helpBody;
+        private Button _helpRestart;
 
         public RadarView Radar => _radar;
         /// <summary>ロックオン中の敵に付くマーカー。</summary>
         public ScreenMarkerLayer Markers => _markers;
+        /// <summary>撃破時に出る得点表示。</summary>
+        public ScorePopupLayer Popups => _popups;
 
         /// <summary>UI一式を構築する。</summary>
         public void Build(GameAssets assets)
         {
+            _assets = assets;
             var canvas = UiFactory.CreateCanvas("GameCanvas", transform);
             var root = canvas.GetComponent<RectTransform>();
 
@@ -87,9 +96,17 @@ namespace GravityZero
             _markers = gameObject.AddComponent<ScreenMarkerLayer>();
             _markers.Build(markerRoot, UiFactory.RingSprite());
 
+            // 得点表示(マーカーと同じく最背面寄り)
+            var popupRoot = UiFactory.CreatePanel("ScorePopups", hud, Vector2.zero, Vector2.one,
+                new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            popupRoot.offsetMin = Vector2.zero;
+            popupRoot.offsetMax = Vector2.zero;
+            _popups = gameObject.AddComponent<ScorePopupLayer>();
+            _popups.Build(popupRoot);
+
             var tl = new Vector2(0f, 1f);
             var panel = UiFactory.CreatePanel("StatusPanel", hud, tl, tl, tl, new Vector2(24f, -24f),
-                new Vector2(420f, 192f), new Color(0.02f, 0.05f, 0.1f, 0.55f));
+                new Vector2(420f, 214f), new Color(0.02f, 0.05f, 0.1f, 0.55f));
 
             _score = UiFactory.CreateText("Score", panel, "SCORE 0", 30, TextAnchor.UpperLeft, UiFactory.Cyan,
                 tl, tl, tl, new Vector2(16f, -12f), new Vector2(300f, 36f));
@@ -102,8 +119,10 @@ namespace GravityZero
                 tl, tl, tl, new Vector2(16f, -74f), new Vector2(200f, 24f));
             _wispText = UiFactory.CreateText("Wisp", panel, "WISP NONE", 17, TextAnchor.UpperLeft, UiFactory.Dim,
                 tl, tl, tl, new Vector2(190f, -74f), new Vector2(200f, 24f));
+            _subIcon = UiFactory.CreateIcon("SubIcon", panel, null, tl, tl, tl,
+                new Vector2(16f, -98f), new Vector2(22f, 22f), UiFactory.Dim);
             _subText = UiFactory.CreateText("Sub", panel, "SUB ---", 17, TextAnchor.UpperLeft, UiFactory.Dim,
-                tl, tl, tl, new Vector2(16f, -98f), new Vector2(260f, 24f));
+                tl, tl, tl, new Vector2(44f, -98f), new Vector2(260f, 24f));
 
             UiFactory.CreateBar("SubGauge", panel, tl, tl, tl, new Vector2(16f, -124f),
                 new Vector2(388f, 8f), UiFactory.Cyan, out _subFill);
@@ -114,9 +133,19 @@ namespace GravityZero
             UiFactory.CreateBar("BoostGauge", panel, tl, tl, tl, new Vector2(76f, -162f),
                 new Vector2(328f, 10f), new Color(1f, 0.72f, 0.3f), out _boostFill);
 
+            // 自己ベスト。いま何点足りないのかが分かると、もう1回やる理由になる
+            _bestText = UiFactory.CreateText("Best", panel, "BEST ---", 16, TextAnchor.UpperLeft, UiFactory.Dim,
+                tl, tl, tl, new Vector2(16f, -180f), new Vector2(388f, 22f));
+
             _comboText = UiFactory.CreateText("Combo", hud, "", 34, TextAnchor.UpperCenter, UiFactory.Gold,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -30f),
                 new Vector2(400f, 44f));
+            // コンボが切れるまでの残り時間。いつ途切れるか見えないと繋ぎようがない
+            var comboBar = UiFactory.CreateBar("ComboGauge", hud, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(200f, 10f),
+                UiFactory.Gold, out _comboFill);
+            _comboBar = comboBar != null ? comboBar.gameObject : null;
+            if (_comboBar != null) _comboBar.SetActive(false);
             _timerText = UiFactory.CreateText("Timer", hud, "", 40, TextAnchor.UpperCenter, UiFactory.Cyan,
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -80f),
                 new Vector2(400f, 48f));
@@ -148,6 +177,12 @@ namespace GravityZero
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero,
                 new Vector2(48f, 48f), new Color(1f, 0.4f, 0.4f, 0.9f));
             _bossDirArrow.gameObject.SetActive(false);
+
+            // 動作状況の表示(F3で切り替え)
+            _debugText = UiFactory.CreateText("DebugOverlay", hud, "", 16, TextAnchor.UpperRight,
+                new Color(0.6f, 1f, 0.8f, 0.9f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-24f, -80f), new Vector2(420f, 120f));
+            _debugText.enabled = false;
 
             // レーダー
             var br = new Vector2(1f, 0f);
@@ -238,78 +273,309 @@ namespace GravityZero
         private void BuildHelp(RectTransform root)
         {
             _helpRoot = UiFactory.CreatePanel("Help", root, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f),
-                Vector2.zero, Vector2.zero, new Color(0.01f, 0.02f, 0.05f, 0.9f));
+                Vector2.zero, Vector2.zero, new Color(0.01f, 0.02f, 0.05f, 0.92f));
             _helpRoot.offsetMin = Vector2.zero;
             _helpRoot.offsetMax = Vector2.zero;
 
             var c = new Vector2(0.5f, 0.5f);
-            UiFactory.CreateText("HelpTitle", _helpRoot, "PAUSE / HELP", 54, TextAnchor.MiddleCenter,
-                UiFactory.Cyan, c, c, c, new Vector2(0f, 330f), new Vector2(900f, 70f));
-            _helpBody = UiFactory.CreateText("HelpBody", _helpRoot, "", 22, TextAnchor.UpperLeft, Color.white,
-                c, c, c, new Vector2(0f, -30f), new Vector2(1300f, 620f));
+            UiFactory.CreateText("HelpTitle", _helpRoot, "PAUSE / HELP", 48, TextAnchor.MiddleCenter,
+                UiFactory.Cyan, c, c, c, new Vector2(0f, 400f), new Vector2(900f, 70f));
+            _helpBody = UiFactory.CreateText("HelpBody", _helpRoot, "", 21, TextAnchor.UpperLeft, Color.white,
+                c, c, c, new Vector2(-430f, -20f), new Vector2(860f, 640f));
+
+            BuildOptions(_helpRoot);
             UiFactory.CreateButton("BtnResume", _helpRoot, "とじる / 再開", 24,
-                new Vector2(-150f, -400f), new Vector2(270f, 56f), () => HelpRequested?.Invoke());
+                new Vector2(-300f, -400f), new Vector2(270f, 56f), () => HelpRequested?.Invoke());
+            // 事故った直後に死ぬまで待たずやり直せるように(ポーズ中のみ出す)
+            _helpRestart = UiFactory.CreateButton("BtnHelpRestart", _helpRoot, "はじめからやり直す", 24,
+                new Vector2(0f, -400f), new Vector2(270f, 56f), () => RestartRequested?.Invoke(),
+                UiFactory.Gold);
             UiFactory.CreateButton("BtnHelpTitle", _helpRoot, "タイトルへ戻る", 24,
-                new Vector2(150f, -400f), new Vector2(270f, 56f), () => ReturnToTitleRequested?.Invoke(),
+                new Vector2(300f, -400f), new Vector2(270f, 56f), () => ReturnToTitleRequested?.Invoke(),
                 UiFactory.Dim);
+        }
+
+        /// <summary>
+        /// ヘルプ画面をどの状況で出しているか。
+        /// タイトルから開いたときは「やり直す」に意味が無いので隠す。
+        /// </summary>
+        public void SetHelpContext(bool inGame)
+        {
+            if (_helpRestart != null && _helpRestart.gameObject.activeSelf != inGame)
+            {
+                _helpRestart.gameObject.SetActive(inGame);
+            }
+        }
+
+        // ------------------------------------------------------------------ オプション
+
+        /// <summary>設定項目の種類。</summary>
+        public enum OptionId
+        {
+            Sensitivity,
+            InvertY,
+            SfxVolume,
+            BgmVolume,
+            ScreenShake,
+        }
+
+        /// <summary>設定を1段階変える要求(direction は -1 / +1)。</summary>
+        public System.Action<OptionId, int> OptionStepRequested;
+        /// <summary>キー割り当ての変更要求。</summary>
+        public System.Action<GameAction> RebindRequested;
+        /// <summary>設定を既定へ戻す要求。</summary>
+        public System.Action OptionsResetRequested;
+
+        private readonly Dictionary<OptionId, Text> _optionValues = new Dictionary<OptionId, Text>();
+        private readonly Dictionary<GameAction, Button> _keyButtons = new Dictionary<GameAction, Button>();
+        private float _optionRow;
+
+        private void BuildOptions(RectTransform parent)
+        {
+            var c = new Vector2(0.5f, 0.5f);
+            var panel = UiFactory.CreatePanel("Options", parent, c, c, c, new Vector2(460f, -20f),
+                new Vector2(880f, 660f), new Color(0.03f, 0.07f, 0.13f, 0.75f));
+
+            UiFactory.CreateText("OptionsTitle", panel, "■ 設定", 24, TextAnchor.UpperLeft, UiFactory.Cyan,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, -16f), new Vector2(300f, 30f));
+
+            _optionRow = -60f;
+            AddOptionRow(panel, "マウス感度", OptionId.Sensitivity);
+            AddOptionRow(panel, "マウスY反転", OptionId.InvertY);
+            AddOptionRow(panel, "効果音", OptionId.SfxVolume);
+            AddOptionRow(panel, "BGM", OptionId.BgmVolume);
+            AddOptionRow(panel, "画面の揺れ・点滅", OptionId.ScreenShake);
+
+            _optionRow -= 14f;
+            UiFactory.CreateText("KeysTitle", panel, "■ キー設定(押して変更)", 24, TextAnchor.UpperLeft,
+                UiFactory.Cyan, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(24f, _optionRow), new Vector2(420f, 30f));
+            _optionRow -= 42f;
+
+            foreach (var action in KeyConfig.AllActions)
+            {
+                AddKeyRow(panel, action);
+            }
+
+            UiFactory.CreateButton("BtnResetOptions", panel, "設定を既定に戻す", 20,
+                new Vector2(0f, -288f), new Vector2(300f, 44f), () => OptionsResetRequested?.Invoke(),
+                UiFactory.Dim);
+        }
+
+        private void AddOptionRow(RectTransform panel, string label, OptionId id)
+        {
+            var tl = new Vector2(0f, 1f);
+            UiFactory.CreateText("Opt_" + id, panel, label, 20, TextAnchor.MiddleLeft, Color.white,
+                tl, tl, tl, new Vector2(24f, _optionRow), new Vector2(280f, 32f));
+
+            var minus = UiFactory.CreateButton("Minus_" + id, panel, "−", 22,
+                Vector2.zero, new Vector2(44f, 32f), () => OptionStepRequested?.Invoke(id, -1));
+            PlaceInRow(minus.GetComponent<RectTransform>(), 330f);
+
+            var value = UiFactory.CreateText("Val_" + id, panel, "-", 20, TextAnchor.MiddleCenter,
+                UiFactory.Gold, tl, tl, tl, new Vector2(384f, _optionRow), new Vector2(120f, 32f));
+            _optionValues[id] = value;
+
+            var plus = UiFactory.CreateButton("Plus_" + id, panel, "＋", 22,
+                Vector2.zero, new Vector2(44f, 32f), () => OptionStepRequested?.Invoke(id, 1));
+            PlaceInRow(plus.GetComponent<RectTransform>(), 514f);
+
+            _optionRow -= 40f;
+        }
+
+        private void AddKeyRow(RectTransform panel, GameAction action)
+        {
+            var tl = new Vector2(0f, 1f);
+            UiFactory.CreateText("Key_" + action, panel, KeyConfig.Label(action), 19, TextAnchor.MiddleLeft,
+                Color.white, tl, tl, tl, new Vector2(24f, _optionRow), new Vector2(300f, 30f));
+
+            var button = UiFactory.CreateButton("KeyBtn_" + action, panel, "---", 19,
+                Vector2.zero, new Vector2(160f, 30f), () => RebindRequested?.Invoke(action), UiFactory.Gold);
+            PlaceInRow(button.GetComponent<RectTransform>(), 330f);
+            _keyButtons[action] = button;
+
+            _optionRow -= 36f;
+        }
+
+        /// <summary>行の左端からの位置に部品を置く(ボタンは中央基準で作られるため補正する)。</summary>
+        private void PlaceInRow(RectTransform rt, float x)
+        {
+            var tl = new Vector2(0f, 1f);
+            rt.anchorMin = tl;
+            rt.anchorMax = tl;
+            rt.pivot = tl;
+            rt.anchoredPosition = new Vector2(x, _optionRow);
+        }
+
+        /// <summary>設定とキー割り当ての表示を更新する。</summary>
+        public void RefreshOptions(GameSettings settings, KeyConfig keys, GameAction? waitingFor)
+        {
+            if (settings != null)
+            {
+                SetOptionValue(OptionId.Sensitivity, settings.MouseSensitivity.ToString("0.000"));
+                SetOptionValue(OptionId.InvertY, settings.InvertMouseY ? "ON" : "OFF");
+                SetOptionValue(OptionId.SfxVolume, Mathf.RoundToInt(settings.SfxVolume * 100f) + "%");
+                SetOptionValue(OptionId.BgmVolume, Mathf.RoundToInt(settings.BgmVolume * 100f) + "%");
+                SetOptionValue(OptionId.ScreenShake,
+                    settings.ScreenShake <= 0f ? "OFF" : Mathf.RoundToInt(settings.ScreenShake * 100f) + "%");
+            }
+
+            if (keys == null) return;
+            foreach (var kv in _keyButtons)
+            {
+                bool waiting = waitingFor.HasValue && waitingFor.Value == kv.Key;
+                UiFactory.SetButtonLabel(kv.Value, waiting ? "キーを押す..." : KeyConfig.DisplayName(keys.Get(kv.Key)));
+            }
+        }
+
+        private void SetOptionValue(OptionId id, string text)
+        {
+            if (_optionValues.TryGetValue(id, out var label) && label != null) label.text = text;
+        }
+
+        /// <summary>動作状況の表示(F3)。</summary>
+        public void SetDebugText(string text)
+        {
+            if (_debugText == null) return;
+            bool show = !string.IsNullOrEmpty(text);
+            if (_debugText.enabled != show) _debugText.enabled = show;
+            if (show) _debugText.text = text;
         }
 
         // ------------------------------------------------------------------ 更新API
 
-        public void SetScore(int score) { if (_score != null) _score.text = "SCORE " + score; }
-        public void SetLevel(int level) { if (_level != null) _level.text = "LV " + level; }
+        // HUDは毎フレーム呼ばれる。文字列を毎回組み立てるとゴミが増えて
+        // 非力な環境で効いてくるため、値が変わったときだけ更新する。
+        private int _lastScore = -1, _lastLevel = -1, _lastGun = -1, _lastWisp = -1;
+        private int _lastCombo = -1, _lastLock = -1, _lastTimer = -1, _lastBest = -1;
+        private bool _lastAheadOfBest;
+        private SubWeaponType _lastSub = (SubWeaponType)(-1);
+        private FlightModeDef _lastMode;
+        private string _lastWarning = "";
+
+        public void SetScore(int score)
+        {
+            if (_score == null || score == _lastScore) return;
+            _lastScore = score;
+            _score.text = "SCORE " + score;
+        }
+
+        public void SetLevel(int level)
+        {
+            if (_level == null || level == _lastLevel) return;
+            _lastLevel = level;
+            _level.text = "LV " + level;
+        }
+
         public void SetHp(float ratio) => UiFactory.SetBar(_hpFill, ratio);
 
         public void SetMode(FlightModeDef mode)
         {
-            if (_modeText == null || mode == null) return;
+            if (_modeText == null || mode == null || mode == _lastMode) return;
+            _lastMode = mode;
             _modeText.text = $"{mode.EnName}  DEF {mode.TraitDef} / ROF {mode.TraitFire} / PWR {mode.TraitPower}";
             _modeText.color = mode.Color;
         }
 
         public void SetSub(SubWeaponType type, float gauge)
         {
-            if (_subText != null)
+            if (type != _lastSub)
             {
+                _lastSub = type;
                 var def = SubWeapons.Get(type);
-                _subText.text = "SUB " + (def != null ? def.Name : "---");
-                _subText.color = def != null ? def.Color : UiFactory.Dim;
+                if (_subText != null)
+                {
+                    _subText.text = "SUB " + (def != null ? def.Name : "---");
+                    _subText.color = def != null ? def.Color : UiFactory.Dim;
+                }
                 if (_subFill != null && def != null) _subFill.color = def.Color;
+                if (_subIcon != null)
+                {
+                    var sprite = SubIcon(type);
+                    _subIcon.sprite = sprite;
+                    _subIcon.enabled = sprite != null;
+                    _subIcon.color = def != null ? def.Color : UiFactory.Dim;
+                }
             }
             UiFactory.SetBar(_subFill, gauge);
         }
 
+        private Sprite SubIcon(SubWeaponType type)
+        {
+            if (_assets == null) return null;
+            switch (type)
+            {
+                case SubWeaponType.Missile: return _assets.IconMissile;
+                case SubWeaponType.Gravity: return _assets.IconSpiral;
+                case SubWeaponType.Comet: return _assets.IconWarp;
+                case SubWeaponType.Halberd: return _assets.IconLock;
+                default: return null;
+            }
+        }
+
         public void SetGun(int shotLevel)
         {
-            if (_gunText == null) return;
+            if (_gunText == null || shotLevel == _lastGun) return;
+            _lastGun = shotLevel;
             _gunText.text = "GUN " + ScoreBoard.ShotLevelName(shotLevel);
             _gunText.color = shotLevel >= 3 ? UiFactory.Gold : shotLevel == 2 ? UiFactory.Cyan : UiFactory.Dim;
         }
 
         public void SetWisp(int count)
         {
-            if (_wispText == null) return;
+            if (_wispText == null || count == _lastWisp) return;
+            _lastWisp = count;
             _wispText.text = count > 0 ? $"WISP x{count}" : "WISP NONE";
             _wispText.color = count > 0 ? new Color(0.4f, 1f, 0.93f) : UiFactory.Dim;
         }
 
-        public void SetCombo(int combo)
+        /// <summary>
+        /// コンボ表示。<paramref name="remainRatio"/> は途切れるまでの残り(1→0)で、
+        /// 細いバーとして出す。あと何秒繋げられるのかが見えないと狙って伸ばせない。
+        /// </summary>
+        public void SetCombo(int combo, float remainRatio = 0f)
         {
-            if (_comboText == null) return;
-            _comboText.text = combo >= 2 ? $"COMBO x{combo}" : "";
+            bool show = combo >= 2;
+            if (_comboText != null && combo != _lastCombo)
+            {
+                _lastCombo = combo;
+                _comboText.text = show ? $"COMBO x{combo}" : "";
+            }
+            if (_comboBar != null && _comboBar.activeSelf != show) _comboBar.SetActive(show);
+            if (show) UiFactory.SetBar(_comboFill, remainRatio);
+        }
+
+        /// <summary>
+        /// 自己ベスト。超えているあいだは金色にして、記録更新中であることを見せる。
+        /// </summary>
+        public void SetBest(int best, int score)
+        {
+            if (_bestText == null) return;
+            bool ahead = score > best;
+            if (best == _lastBest && ahead == _lastAheadOfBest) return;
+            _lastBest = best;
+            _lastAheadOfBest = ahead;
+
+            _bestText.text = ahead ? $"BEST {best}  — 記録更新中" : $"BEST {best}";
+            _bestText.color = ahead ? UiFactory.Gold : UiFactory.Dim;
         }
 
         public void SetLockCount(int count)
         {
-            if (_lockText == null) return;
+            if (_lockText == null || count == _lastLock) return;
+            _lastLock = count;
             _lockText.text = count > 0 ? $"LOCK {count} / {Tuning.MaxLocks}" : "";
         }
 
         public void SetChallengeTime(float seconds, bool visible)
         {
             if (_timerText == null) return;
-            if (!visible) { _timerText.text = ""; return; }
-            int s = Mathf.Max(0, Mathf.CeilToInt(seconds));
+            int s = visible ? Mathf.Max(0, Mathf.CeilToInt(seconds)) : -1;
+            if (s == _lastTimer) return;
+            _lastTimer = s;
+
+            if (s < 0) { _timerText.text = ""; return; }
             _timerText.text = $"{s / 60:0}:{s % 60:00}";
             _timerText.color = s <= 10 ? UiFactory.Warn : UiFactory.Cyan;
         }
@@ -317,7 +583,10 @@ namespace GravityZero
         public void SetWarning(string message)
         {
             if (_warnText == null) return;
-            _warnText.text = message ?? "";
+            message = message ?? "";
+            if (message == _lastWarning) return;
+            _lastWarning = message;
+            _warnText.text = message;
         }
 
         /// <summary>ブーストの残量。空に近いほど赤く見せる。</summary>
@@ -387,6 +656,13 @@ namespace GravityZero
         public bool IsTitleVisible => _titleRoot != null && _titleRoot.gameObject.activeSelf;
         public bool IsHelpVisible => _helpRoot != null && _helpRoot.gameObject.activeSelf;
         public bool IsResultVisible => _resultRoot != null && _resultRoot.gameObject.activeSelf;
+
+        /// <summary>コンボの残り時間バーが出ているか(テスト用)。</summary>
+        public bool IsComboVisible => _comboBar != null && _comboBar.activeSelf;
+        /// <summary>コンボの残り時間バーの量(テスト用)。</summary>
+        public float ComboRatio => _comboFill != null ? _comboFill.rectTransform.localScale.x : 0f;
+        /// <summary>自己ベストの表示文字列(テスト用)。</summary>
+        public string BestLabel => _bestText != null ? _bestText.text : "";
 
         public void SetTitleInfo(int best, int startLevel)
         {
@@ -460,13 +736,8 @@ namespace GravityZero
                 sb.AppendLine("  Q             ゼロシフト(前方へ長距離ワープ)");
             }
             sb.AppendLine();
-            sb.AppendLine("■ 武装");
-            foreach (var action in KeyConfig.AllActions)
-            {
-                sb.AppendLine($"  {KeyConfig.DisplayName(keys.Get(action)),-10} {KeyConfig.Label(action)}");
-            }
-            sb.AppendLine();
             sb.AppendLine("■ ルール");
+            sb.AppendLine("  ・武装のキーは右の「キー設定」から変更できます");
             sb.AppendLine("  ・敵との接触ではダメージを受けません。被弾は敵弾だけです");
             sb.AppendLine("  ・ロックオン中の敵には青い円のマーカーが付きます");
             sb.AppendLine("  ・2.5秒以内に倒し続けるとコンボ、敵すれすれの通過でグレイズボーナス");

@@ -80,9 +80,12 @@ namespace GravityZero
             if (Camera != null) Camera.fieldOfView = _fov;
         }
 
+        /// <summary>揺れの強さの倍率(設定で 0 にすると揺れなくなる)。</summary>
+        public float ShakeScale = 1f;
+
         public void AddShake(float amount)
         {
-            ShakeIntensity = Mathf.Min(1.6f, Mathf.Max(ShakeIntensity, amount));
+            ShakeIntensity = Mathf.Min(1.6f, Mathf.Max(ShakeIntensity, amount * ShakeScale));
         }
     }
 }

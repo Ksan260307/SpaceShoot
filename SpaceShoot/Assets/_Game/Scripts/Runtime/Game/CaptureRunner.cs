@@ -136,15 +136,48 @@ namespace GravityZero
             Application.Quit();
         }
 
+        // ---------- フレーム時間の計測 ----------
+        // スクリーンショットの書き出しは1フレームだけ極端に重く、その直後の smoothDeltaTime を
+        // 読んでも本来の速さは分からない。撮影の前の区間を実測して平均と最悪値を出す。
+        private readonly System.Collections.Generic.List<float> _frames =
+            new System.Collections.Generic.List<float>(4096);
+
+        private void Update()
+        {
+            if (_outputDir != null) _frames.Add(Time.unscaledDeltaTime);
+        }
+
+        private string MeasureAndReset()
+        {
+            if (_frames.Count == 0) return "計測なし";
+
+            float total = 0f;
+            float worst = 0f;
+            for (int i = 0; i < _frames.Count; i++)
+            {
+                total += _frames[i];
+                if (_frames[i] > worst) worst = _frames[i];
+            }
+            float avg = total / _frames.Count;
+            int count = _frames.Count;
+            _frames.Clear();
+
+            return $"平均 {(avg > 0f ? 1f / avg : 0f):0.0} fps / 最悪 {(worst > 0f ? 1f / worst : 0f):0.0} fps" +
+                   $" / {count} フレーム";
+        }
+
         private IEnumerator Shot(string name)
         {
             _shot++;
             string path = Path.Combine(_outputDir, name + ".png");
+            string perf = MeasureAndReset();
+
             ScreenCapture.CaptureScreenshot(path);
             // 実際にファイルが書かれるまで数フレーム待つ
             for (int i = 0; i < 4; i++) yield return new WaitForEndOfFrame();
-            float fps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 0f;
-            Debug.Log($"[GravityZero] screenshot: {name} ({fps:0.0} fps) -> {path}");
+            _frames.Clear(); // 撮影中の重いフレームは次の区間に混ぜない
+
+            Debug.Log($"[GravityZero] screenshot: {name} ({perf}) -> {path}");
         }
     }
 }

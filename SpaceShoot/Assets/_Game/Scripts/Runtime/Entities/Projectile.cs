@@ -35,6 +35,12 @@ namespace GravityZero
         public bool SinglePass;
         public ILockTarget Target;
 
+        /// <summary>
+        /// いまの位置。当たり判定は 1フレームに何千回も位置を読むため、
+        /// そのたびに Transform(ネイティブ側)へ問い合わせず、この写しを使う。
+        /// </summary>
+        public Vector3 Position { get; private set; }
+
         private TrailRenderer _trail;
         private Transform _model;
         private Vector3 _modelScale = Vector3.one;
@@ -59,6 +65,7 @@ namespace GravityZero
 
         public void Launch(Vector3 position, Vector3 velocity, float damage, float life)
         {
+            Position = position;
             transform.position = position;
             Velocity = velocity;
             Damage = damage;
@@ -81,6 +88,8 @@ namespace GravityZero
         /// <summary>1フレーム進める。寿命が尽きたら false を返す。</summary>
         public bool Step(float dt)
         {
+            Vector3 pos = Position;
+
             if (HomingDelay > 0f)
             {
                 HomingDelay -= dt;
@@ -91,7 +100,7 @@ namespace GravityZero
                 if (hasTarget && SinglePass)
                 {
                     // 最接近を過ぎたら追尾を打ち切る(旋回して戻ってこない)
-                    float dist = (Target.TargetPosition - transform.position).magnitude;
+                    float dist = (Target.TargetPosition - pos).magnitude;
                     if (dist < _closest) _closest = dist;
                     else if (dist > _closest + PassedMargin)
                     {
@@ -100,12 +109,14 @@ namespace GravityZero
                     }
                 }
 
-                Vector3 targetPos = hasTarget ? Target.TargetPosition : transform.position;
-                Velocity = HomingSolver.Steer(Velocity, transform.position, targetPos,
+                Vector3 targetPos = hasTarget ? Target.TargetPosition : pos;
+                Velocity = HomingSolver.Steer(Velocity, pos, targetPos,
                     hasTarget, CruiseSpeed, TurnRate, dt);
             }
 
-            transform.position += Velocity * dt;
+            pos += Velocity * dt;
+            Position = pos;
+            transform.position = pos;
             if (Velocity.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(Velocity.normalized);
 
             // 敵弾は見落とすと理不尽なので、脈打たせて目に付くようにする

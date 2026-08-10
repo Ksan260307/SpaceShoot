@@ -307,6 +307,9 @@ namespace GravityZero
         public const string KeyStorageRanking = "gravity-zero-ranking";
         public const string KeyStorageChallengeBest = "gravity-zero-best-challenge";
         public const string KeyStorageStartLevel = "gravity-zero-startlevel";
+        public const string KeyStorageSettings = "gravity-zero-settings";
+        /// <summary>操作説明を一度でも開いたか。初回だけ自動で開くために使う。</summary>
+        public const string KeyStorageSeenHelp = "gravity-zero-seen-help";
         public const int RankingSize = 5;
     }
 }

@@ -20,6 +20,11 @@ namespace GravityZero
         public Transform Ring2;
 
         private readonly BossBrain _brain = new BossBrain();
+        private Vector3 _coreScale;
+        private bool _coreScaleKnown;
+
+        /// <summary>被弾したときに核がふくらむ演出の残り(1→0)。</summary>
+        public float HitReaction { get; private set; }
 
         public BossBrain Brain => _brain;
         public Vector3 TargetPosition => transform.position;
@@ -36,6 +41,12 @@ namespace GravityZero
             IsLocked = false;
             MaxHp = DifficultyCurve.BossMaxHp(level);
             Hp = MaxHp;
+            HitReaction = 0f;
+            if (!_coreScaleKnown && Core != null)
+            {
+                _coreScale = Core.localScale;
+                _coreScaleKnown = true;
+            }
             transform.position = position;
             _brain.Reset();
             gameObject.SetActive(true);
@@ -54,7 +65,21 @@ namespace GravityZero
         {
             if (!Active) return false;
             Hp -= amount;
+            ReactToHit();
             return Hp <= 0f;
+        }
+
+        /// <summary>効いていることが分かるよう、核を一瞬ふくらませる。</summary>
+        public void ReactToHit()
+        {
+            HitReaction = 1f;
+        }
+
+        private void StepHitReaction(float dt)
+        {
+            if (HitReaction <= 0f || !_coreScaleKnown || Core == null) return;
+            HitReaction = Mathf.Max(0f, HitReaction - dt * 5f);
+            Core.localScale = _coreScale * (1f + HitReaction * 0.22f);
         }
 
         /// <summary>行動を1フレーム進める。</summary>
@@ -68,6 +93,7 @@ namespace GravityZero
                 Quaternion.LookRotation((playerPosition - pos).normalized, Vector3.up),
                 Mathf.Min(1f, dt * 2f));
             SpinDecorations(dt, 1f);
+            StepHitReaction(dt);
             return action;
         }
 

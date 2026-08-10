@@ -26,6 +26,9 @@ namespace GravityZero
         private readonly List<T> _items = new List<T>();
         private readonly Func<T> _factory;
         private readonly int _capacity;
+        private int _activeCount;
+        /// <summary>次に空きを探し始める位置。毎回先頭から走査しないための目印。</summary>
+        private int _cursor;
 
         public ActorPool(Func<T> factory, int capacity)
         {
@@ -34,39 +37,46 @@ namespace GravityZero
         }
 
         public int Capacity => _capacity;
+
+        /// <summary>
+        /// 生成済みの全要素(使用中とは限らない)。
+        /// 当たり判定など毎フレーム回るところは、ラムダを渡す <see cref="ForEachActive"/> ではなく
+        /// これを添字で回してゴミを出さないようにする。
+        /// </summary>
         public IReadOnlyList<T> Items => _items;
 
-        public int ActiveCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _items.Count; i++) if (_items[i].IsActive) n++;
-                return n;
-            }
-        }
+        /// <summary>生成済みの数(= Items.Count)。</summary>
+        public int PoolSize => _items.Count;
+
+        /// <summary>使用中の数。毎フレーム参照するので数え直さず持ち回る。</summary>
+        public int ActiveCount => _activeCount;
 
         /// <summary>空きを1つ取り出す。空きが無ければ null。</summary>
         public T Get()
         {
-            for (int i = 0; i < _items.Count; i++)
+            int count = _items.Count;
+            for (int n = 0; n < count; n++)
             {
-                if (!_items[i].IsActive)
-                {
-                    var reused = _items[i];
-                    reused.IsActive = true;
-                    reused.gameObject.SetActive(true);
-                    reused.OnSpawned();
-                    return reused;
-                }
+                int i = _cursor + n;
+                if (i >= count) i -= count;
+                if (_items[i].IsActive) continue;
+
+                _cursor = i + 1;
+                var reused = _items[i];
+                reused.IsActive = true;
+                _activeCount++;
+                reused.gameObject.SetActive(true);
+                reused.OnSpawned();
+                return reused;
             }
 
-            if (_items.Count >= _capacity) return null;
+            if (count >= _capacity) return null;
 
             var created = _factory();
             if (created == null) return null;
             _items.Add(created);
             created.IsActive = true;
+            _activeCount++;
             created.gameObject.SetActive(true);
             created.OnSpawned();
             return created;
@@ -76,6 +86,7 @@ namespace GravityZero
         {
             if (item == null || !item.IsActive) return;
             item.IsActive = false;
+            _activeCount--;
             item.OnDespawned();
             if (item != null && item.gameObject != null) item.gameObject.SetActive(false);
         }
@@ -83,6 +94,8 @@ namespace GravityZero
         public void ReleaseAll()
         {
             for (int i = 0; i < _items.Count; i++) Release(_items[i]);
+            _activeCount = 0;
+            _cursor = 0;
         }
 
         /// <summary>使用中のものだけを列挙する(列挙中の返却に耐える)。</summary>
